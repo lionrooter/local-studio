@@ -16,13 +16,17 @@ logprobs. It never restarts or reconfigures anything. No auth key is needed
 for the in-box vLLM port (serve was started without --api-key). The optional
 --token-file is only used for --public-url probes.
 
-Output: one JSON object per line in <out-dir>/<mode>-<ts>.jsonl.
+Output: one JSON object per line in <out-dir>/<mode>-<ts>.jsonl; the first
+line is a `manifest` record (schema_version, git_sha, model, base_url,
+probe_set_sha256). Default out-dir is ./out, which is gitignored.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -101,6 +105,30 @@ def _record(kind: str, **fields) -> dict:
     return rec
 
 
+MANIFEST_SCHEMA_VERSION = 1
+
+
+def probe_set_sha256() -> str:
+    probes = {"completion": COMPLETION_PROBES, "tools": TOOL_PROBES,
+              "stability": STABILITY_PROBES}
+    return hashlib.sha256(json.dumps(probes, sort_keys=True).encode()).hexdigest()
+
+
+def git_sha() -> str | None:
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                             cwd=os.path.dirname(os.path.abspath(__file__)), timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return out.stdout.strip() or None
+
+
+def manifest_record(mode: str, base: str, model: str) -> dict:
+    return _record("manifest", schema_version=MANIFEST_SCHEMA_VERSION, mode=mode,
+                   git_sha=git_sha(), model=model, base_url=base,
+                   probe_set_sha256=probe_set_sha256())
+
+
 # ---------------------------------------------------------------------------
 # Sweep
 # ---------------------------------------------------------------------------
@@ -157,6 +185,7 @@ def sweep(base: str, model: str, out_dir: str, max_tokens: int,
     path = os.path.join(out_dir, f"sweep-{ts}.jsonl")
     n = 0
     with open(path, "w") as f:
+        f.write(json.dumps(manifest_record("sweep", base, model)) + "\n")
         # 1) deterministic completion probes (temperature 0)
         for pid, prompt in COMPLETION_PROBES:
             rec = run_completion_probe(base, model, pid, prompt, max_tokens,
@@ -225,6 +254,7 @@ def monitor(base: str, ctrl: str, model: str, out_dir: str,
     path = os.path.join(out_dir, f"monitor-{ts}.jsonl")
     print(f"monitoring every {interval}s (count={count or 'inf'}) -> {path}")
     with open(path, "w") as f:
+        f.write(json.dumps(manifest_record("monitor", base, model)) + "\n")
         i = 0
         while count == 0 or i < count:
             i += 1
@@ -253,7 +283,7 @@ def main() -> int:
     ap.add_argument("--base-url", default="http://127.0.0.1:8000")
     ap.add_argument("--controller-url", default="http://127.0.0.1:8080")
     ap.add_argument("--model", default="glm-5.2")
-    ap.add_argument("--out-dir", default=".")
+    ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "out"))
     ap.add_argument("--mode", default="sweep", choices=["sweep", "monitor", "both"])
     ap.add_argument("--max-tokens", type=int, default=256)
     ap.add_argument("--top-logprobs", type=int, default=20)
