@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  redactLogLine,
-  redactLogContent,
-} from "../../../controller/src/core/log-redaction";
+  redactSecretLine as redactLogLine,
+  redactSecrets as redactLogContent,
+} from "../../../shared/contracts/secret-redaction";
 import { primaryLogPathFor } from "../../../controller/src/core/log-files";
 
 const ENV_KEYS = [

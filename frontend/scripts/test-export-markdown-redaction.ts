@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { ChatMessage } from "../src/features/agent/messages/types";
+import { sessionToMarkdown } from "../src/features/agent/messages/export-markdown";
+
+const user = (text: string): ChatMessage => ({ id: "u", role: "user", text });
+const assistant = (text: string): ChatMessage => ({
+  id: "a",
+  role: "assistant",
+  text: "",
+  blocks: [{ kind: "text", id: "t", text }],
+});
+
+const exported = (...messages: ChatMessage[]) => sessionToMarkdown(messages, "Secrets");
+
+test("redacts OpenAI/Anthropic style sk- keys", () => {
+  const md = exported(
+    user("my key is sk-proj-AbCdEf0123456789XyZ_abc ok"),
+    assistant("use sk-ant-api03-ZZZZZZZZZZZZZZZZZZZZ"),
+  );
+  assert.doesNotMatch(md, /sk-proj-AbCdEf|sk-ant-api03-ZZZZ/);
+  assert.match(md, /my key is \[redacted\] ok/);
+});
+
+test("redacts Hugging Face hf_ tokens", () => {
+  const md = exported(user("token hf_abcdefghijklmnopqrstuvwxyz0123 here"));
+  assert.doesNotMatch(md, /hf_abcdefghijklmnop/);
+  assert.match(md, /token \[redacted\] here/);
+});
+
+test("redacts bearer authorization headers", () => {
+  const md = exported(assistant("curl -H 'Authorization: Bearer abc.def.ghi' http://x"));
+  assert.doesNotMatch(md, /abc\.def\.ghi/);
+  assert.match(md, /Authorization: Bearer \[redacted\]/);
+});
+
+test("redacts URL query tokens", () => {
+  const md = exported(user("open https://h.example/v1?model=m&api_key=s3cr3tvalue&token=t0k#frag"));
+  assert.doesNotMatch(md, /s3cr3tvalue|t0k#/);
+  assert.match(md, /model=m&api_key=\[redacted\]&token=\[redacted\]#frag/);
+});
+
+test("redacts secrets in the session title", () => {
+  assert.doesNotMatch(
+    sessionToMarkdown([user("hi")], "HF_TOKEN=hf_abcdefghijklmnopqrstuvwxyz"),
+    /hf_abcdef/,
+  );
+});
+
+test("leaves ordinary text untouched", () => {
+  const text = "Ask for skeleton keys, port 8080, path /models/hf_cache, and tokens/sec 42.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
