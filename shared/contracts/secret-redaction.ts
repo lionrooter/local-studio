@@ -9,6 +9,7 @@ const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-tok
 
 const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`(Authorization:\s*Bearer\s+)` + TOKEN, "gi"), `$1${REDACTED}`],
+  [new RegExp(String.raw`(["'\x60]\s*Bearer\s+)` + TOKEN, "gi"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\r\n])[Xx]-[Aa]pi-[Kk]ey:\s+)` + TOKEN, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\s;{"'|&]|export\s+)` + SECRET_ENV_KEY + String.raw`\s*=\s*)` + VALUE, "g"), `$1${REDACTED}`],
   [
@@ -16,7 +17,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     `$1$2${REDACTED}$2`,
   ],
   [new RegExp(String.raw`((?:^|\s)--` + SECRET_FLAG + String.raw`)(\s+|=)` + VALUE, "gi"), `$1$2${REDACTED}`],
-  [new RegExp(String.raw`([?&]` + SECRET_QUERY + String.raw`=)[^&\s#"'\x60]*(?<![)\]>])`, "gi"), `$1${REDACTED}`],
+  [new RegExp(String.raw`([?&]` + SECRET_QUERY + String.raw`=)[^&\s#"'\x60]*(?<![)\]>.,;:!?])`, "gi"), `$1${REDACTED}`],
   [/(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{16,})/g, REDACTED],
 ];
 

@@ -118,3 +118,17 @@ test("leaves prose mentioning Bearer credentials untouched", () => {
   const text = "Bearer credentials are required.";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
 });
+
+test("redacts quoted Bearer call arguments", () => {
+  assert.doesNotMatch(
+    exported(assistant('headers.set("Authorization", "Bearer opaque-credential")')),
+    /opaque-credential/,
+  );
+});
+
+test("keeps sentence punctuation after a redacted link", () => {
+  assert.match(
+    exported(user("See [docs](https://example.test?token=x).")),
+    /\?token=\[redacted\]\)\.$/m,
+  );
+});
