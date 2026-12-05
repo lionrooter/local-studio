@@ -31,7 +31,7 @@ export function sessionToMarkdown(messages: ChatMessage[], title?: string): stri
 
 export function exportFilenameFromTitle(title: string | undefined): string {
   const base =
-    (title ?? "")
+    redactSecrets(title ?? "")
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")

@@ -246,7 +246,7 @@ export const registerLogsRoutes: RouteRegistrar = (app, context) => {
           if (event.type === CONTROLLER_EVENTS.LOG && typeof event.data["line"] === "string") {
             yield new Event(CONTROLLER_EVENTS.LOG, {
               ...event.data,
-              line: redactSecretLine(event.data["line"] as string),
+              line: redactSecretLine(event.data["line"]),
             }).toSse();
           } else {
             yield event.toSse();

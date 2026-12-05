@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ChatMessage } from "../src/features/agent/messages/types";
-import { sessionToMarkdown } from "../src/features/agent/messages/export-markdown";
+import {
+  exportFilenameFromTitle,
+  sessionToMarkdown,
+} from "../src/features/agent/messages/export-markdown";
 
 const user = (text: string): ChatMessage => ({ id: "u", role: "user", text });
 const assistant = (text: string): ChatMessage => ({
@@ -51,4 +54,36 @@ test("redacts secrets in the session title", () => {
 test("leaves ordinary text untouched", () => {
   const text = "Ask for skeleton keys, port 8080, path /models/hf_cache, and tokens/sec 42.";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts secrets in the export filename", () => {
+  assert.doesNotMatch(
+    exportFilenameFromTitle("HF_TOKEN=hf_abcdefghijklmnopqrstuvwxyz"),
+    /abcdefghij/,
+  );
+});
+
+test("redacts JSON bearer values, quoted flag values and underscore-wrapped tokens", () => {
+  const md = exported(
+    user('{"Authorization":"Bearer opaque-credential"}'),
+    user('curl --api-key="opaque-credential" http://x'),
+    user("__hf_abcdefghijklmnopqrstuvwxyz__"),
+  );
+  assert.doesNotMatch(md, /opaque-credential|hf_abcdefghij/);
+});
+
+test("redacts encoded query names and keeps closing Markdown syntax", () => {
+  const md = exported(
+    user(
+      "see ?access%5Ftoken=opaque-credential and [docs](https://example.test?token=placeholder)",
+    ),
+  );
+  assert.doesNotMatch(md, /opaque-credential|placeholder/);
+  assert.match(md, /\(https:\/\/example\.test\?token=\[redacted\]\)/);
+});
+
+test("redacts whole quoted secret fields only", () => {
+  const md = exported(user(`{"password":"pre'post-credential","reset_password":"Send email"}`));
+  assert.doesNotMatch(md, /post-credential/);
+  assert.match(md, /"reset_password":"Send email"/);
 });
