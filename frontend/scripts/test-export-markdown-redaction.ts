@@ -87,3 +87,34 @@ test("redacts whole quoted secret fields only", () => {
   assert.doesNotMatch(md, /post-credential/);
   assert.match(md, /"reset_password":"Send email"/);
 });
+
+test("redacts JSON Authorization values regardless of scheme case", () => {
+  const md = exported(
+    user('{"Authorization":"bearer opaque-credential"}'),
+    user('{"Authorization":"Bearer abc123"}'),
+  );
+  assert.doesNotMatch(md, /opaque-credential|abc123/);
+  assert.doesNotMatch(
+    exportFilenameFromTitle('{"Authorization":"bearer opaque-credential"}'),
+    /opaque/,
+  );
+});
+
+test("redacts query values containing an interior closing paren", () => {
+  assert.doesNotMatch(
+    exported(user("https://example.test?token=abc)rest-credential")),
+    /rest-credential/,
+  );
+});
+
+test("redacts quoted flag values containing escaped quotes", () => {
+  assert.doesNotMatch(
+    exported(user('curl --password="part\\"rest-credential"')),
+    /rest-credential/,
+  );
+});
+
+test("leaves prose mentioning Bearer credentials untouched", () => {
+  const text = "Bearer credentials are required.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
