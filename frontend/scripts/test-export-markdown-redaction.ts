@@ -132,3 +132,40 @@ test("keeps sentence punctuation after a redacted link", () => {
     /\?token=\[redacted\]\)\.$/m,
   );
 });
+
+test("redacts non-Bearer auth schemes and embedded X-Api-Key headers", () => {
+  const md = exported(
+    assistant(
+      "curl -H 'Authorization: Basic dXNlcjpwYXNz' -H 'X-Api-Key: opaque-credential' http://x",
+    ),
+  );
+  assert.doesNotMatch(md, /dXNlcjpwYXNz|opaque-credential/);
+  assert.match(md, /Authorization: Basic \[redacted\]/);
+  assert.match(md, /X-Api-Key: \[redacted\]/);
+});
+
+test("redacts OAuth client secrets, refresh/id tokens and bare API_KEY assignments", () => {
+  const md = exported(
+    user(
+      '{"client_secret":"cs-credential","refresh_token":"rt-credential","id_token":"it-credential"}',
+    ),
+    user("https://auth.example/token?client_secret=qs-credential&refresh_token=qr-credential"),
+    user("API_KEY=env-credential CLIENT_SECRET=env2-credential"),
+  );
+  assert.doesNotMatch(
+    md,
+    /cs-credential|rt-credential|it-credential|qs-credential|qr-credential|env-credential|env2-credential/,
+  );
+});
+
+test("keeps the closing backtick after a redacted Bearer value", () => {
+  assert.match(
+    exported(assistant("const h = `Bearer opaque-credential`;")),
+    /`Bearer \[redacted\]`;/,
+  );
+});
+
+test("leaves quoted prose starting with an auth scheme word untouched", () => {
+  const text = 'He said "Basic training" and "Token limits" apply.';
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});

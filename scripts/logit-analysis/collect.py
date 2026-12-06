@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -123,10 +124,20 @@ def git_sha() -> str | None:
     return out.stdout.strip() or None
 
 
-def manifest_record(mode: str, base: str, model: str) -> dict:
+def public_base_url(base: str) -> str:
+    parts = urllib.parse.urlsplit(base)
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    if parts.port is not None:
+        host = f"{host}:{parts.port}"
+    return urllib.parse.urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
+def manifest_record(mode: str, base: str, model: str, params: dict | None = None) -> dict:
     return _record("manifest", schema_version=MANIFEST_SCHEMA_VERSION, mode=mode,
-                   git_sha=git_sha(), model=model, base_url=base,
-                   probe_set_sha256=probe_set_sha256())
+                   git_sha=git_sha(), model=model, base_url=public_base_url(base),
+                   probe_set_sha256=probe_set_sha256(), params=params or {})
 
 
 # ---------------------------------------------------------------------------
@@ -185,7 +196,9 @@ def sweep(base: str, model: str, out_dir: str, max_tokens: int,
     path = os.path.join(out_dir, f"sweep-{ts}.jsonl")
     n = 0
     with open(path, "w") as f:
-        f.write(json.dumps(manifest_record("sweep", base, model)) + "\n")
+        params = {"max_tokens": max_tokens, "top_logprobs": top_logprobs,
+                  "stability_repeats": stability_repeats}
+        f.write(json.dumps(manifest_record("sweep", base, model, params)) + "\n")
         # 1) deterministic completion probes (temperature 0)
         for pid, prompt in COMPLETION_PROBES:
             rec = run_completion_probe(base, model, pid, prompt, max_tokens,
@@ -254,7 +267,8 @@ def monitor(base: str, ctrl: str, model: str, out_dir: str,
     path = os.path.join(out_dir, f"monitor-{ts}.jsonl")
     print(f"monitoring every {interval}s (count={count or 'inf'}) -> {path}")
     with open(path, "w") as f:
-        f.write(json.dumps(manifest_record("monitor", base, model)) + "\n")
+        params = {"controller_url": public_base_url(ctrl), "interval": interval, "count": count}
+        f.write(json.dumps(manifest_record("monitor", base, model, params)) + "\n")
         i = 0
         while count == 0 or i < count:
             i += 1
