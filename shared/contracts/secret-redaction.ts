@@ -42,13 +42,28 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`([?&]` + SECRET_QUERY + "=)" + QUERY_VALUE, "gi"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\s"'\x60])` + SECRET_FORM + "=)" + QUERY_VALUE, "g"), `$1${REDACTED}`],
   [/(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{16,})/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9-])glpat-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:AKIA|ASIA|AIDA|AIPA|AROA|ANPA|ANVA|AGPA)[A-Z0-9]{16}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9-])xox[abposr]-[0-9A-Za-z-]{10,}/g, REDACTED],
+  [/(?<![A-Za-z0-9-])xapp-\d-[A-Za-z0-9-]+/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])pypi-[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9-])/g, REDACTED],
+  [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
 ];
+
+const PEM_BLOCK =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
 
 export const redactSecretLine = (line: string): string =>
   SECRET_RULES.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
 
 export const redactSecrets = (content: string): string =>
   content
+    .replace(PEM_BLOCK, REDACTED)
     .split(/(\r?\n)/)
     .map((part, index) => (index % 2 === 0 ? redactSecretLine(part) : part))
     .join("");

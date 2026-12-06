@@ -190,6 +190,44 @@ test("leaves auth header prose untouched", () => {
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
 });
 
+test("redacts prefixed provider tokens (GitHub, GitLab, AWS, Google, Slack, Stripe, npm, PyPI, JWT)", () => {
+  const md = exported(
+    user("pat ghp_1234567890abcdefghijklmnopqrstuvwx"),
+    user("fine github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz"),
+    user("gitlab glpat-1234567890abcdefghij"),
+    user("aws AKIAIOSFODNN7EXAMPLE"),
+    user("google AIzaSyD-1234567890abcdefghijklmnopqrst0"),
+    user(`slack ${["xoxb", "123456789012", "abcdefghijklmnop"].join("-")}`),
+    user(`stripe ${["sk", "live", "1234567890abcdefghijklmn"].join("_")}`),
+    user("npm_1234567890abcdefghijABCDEFGHIJ000000"),
+    user("pypi-AgEIcHlwaS5vcmcCJGE1MjM0NTY3ODkwMTIzNDU2Nzg5"),
+    user("jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqr"),
+  );
+  assert.doesNotMatch(
+    md,
+    /ghp_1234567890|github_pat_11|glpat-|AKIAIOSFODNN7|AIzaSy|xoxb-|sk_live_|npm_1234|pypi-AgEI|eyJhbGci/i,
+  );
+  assert.match(md, /pat \[redacted\]/);
+});
+
+test("redacts Discord and Slack webhook URLs and multiline PEM private keys", () => {
+  const md = exported(
+    user("notify https://discord.com/api/webhooks/1465013860300755116/abcdefghijklmnopqrstuvwx1"),
+    user("slack https://hooks.slack.com/services/T00000000/B00000000/abcdefghijklmnopqrstuv"),
+    user(
+      "pem -----BEGIN OPENSSH PRIVATE KEY-----\nAAAABBBBCCCC\nDDDDEEEE\n-----END OPENSSH PRIVATE KEY----- tail",
+    ),
+  );
+  assert.doesNotMatch(md, /14650|T00000000|AAAABBBBCCCC|DDDDEEEE/);
+  assert.match(md, /notify \[redacted\]/);
+  assert.match(md, /pem \[redacted\] tail/);
+});
+
+test("leaves non-secret lookalikes untouched", () => {
+  const text = "ports 8080, path /models/hf_cache, tokens/sec 42, and Basic training.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
 test("redacts mixed-case schemes and quoted Digest arguments", () => {
   const md = exported(
     user("Authorization: bAsIc dXNlcjpwYXNz"),
