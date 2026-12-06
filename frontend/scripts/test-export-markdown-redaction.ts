@@ -189,3 +189,19 @@ test("leaves auth header prose untouched", () => {
   const text = "The X-Api-Key: header and Authorization: Basic authentication are both supported.";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
 });
+
+test("redacts mixed-case schemes and quoted Digest arguments", () => {
+  const md = exported(
+    user("Authorization: bAsIc dXNlcjpwYXNz"),
+    assistant(
+      'headers.set("Authorization", "Digest username=\\"u\\", response=\\"d1gest-credential\\"")',
+    ),
+    assistant("headers.set('Authorization', 'Digest nonce=n0nce, response=r3sp')"),
+    user("X-Api-Key: lowercase-only-credential"),
+    user("curl -H 'authorization: token lowercasecredential'"),
+  );
+  assert.doesNotMatch(
+    md,
+    /dXNlcjpwYXNz|d1gest-credential|n0nce|r3sp|lowercase-only-credential|lowercasecredential/,
+  );
+});

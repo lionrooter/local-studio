@@ -9,19 +9,30 @@ const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_toke
 const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|(?:openai|anthropic)${SEP}api${SEP}key)`;
 const SECRET_FORM = String.raw`(?:api_key|(?:access|refresh|id)_token|client_secret|password)`;
 const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-token|hf-token|token|secret|client-secret|password)`;
-const AUTH_SCHEME = String.raw`(?:[Bb]asic|[Tt]oken|[Bb]ot)`;
+const caseless = (word: string): string =>
+  [...word].map((c) => (/[a-z]/i.test(c) ? `[${c.toUpperCase()}${c.toLowerCase()}]` : c)).join("");
+const AUTH_SCHEME = `(?:${["basic", "token", "bot"].map(caseless).join("|")})`;
+const AUTHORIZATION = caseless("authorization");
+const X_API_KEY = caseless("x-api-key");
+const HEADER_START = String.raw`(?:^|["'\x60])\s*`;
 const QUERY_VALUE = String.raw`[^&\s#"'\x60]*(?<![)\]>.,;:!?])`;
 
 const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(Authorization:\s*Digest\s+)[^\r\n]+/gi, `$1${REDACTED}`],
+  [/(["']Authorization["']\s*,\s*(["'\x60])\s*Digest\s+)(?:\\.|(?!\2)[^\\])+/gi, `$1${REDACTED}`],
   [new RegExp(String.raw`(Authorization:\s*Bearer\s+)` + HEADER_TOKEN, "gi"), `$1${REDACTED}`],
-  [new RegExp(String.raw`([Aa]uthorization:\s*` + AUTH_SCHEME + String.raw`\s+)` + CREDENTIAL, "g"), `$1${REDACTED}`],
-  [new RegExp(String.raw`(["'\x60]\s*Bearer\s+)` + HEADER_TOKEN, "gi"), `$1${REDACTED}`],
   [
-    new RegExp(String.raw`(["']Authorization["']\s*,\s*["'\x60]\s*(?:Bearer|Basic|Token|Bot|Digest)\s+)` + HEADER_TOKEN, "gi"),
+    new RegExp(`(${HEADER_START}${AUTHORIZATION}:\\s*${AUTH_SCHEME}\\s+)` + HEADER_TOKEN, "g"),
     `$1${REDACTED}`,
   ],
-  [new RegExp(String.raw`((?<![\w-])[Xx]-[Aa][Pp][Ii]-[Kk][Ee][Yy]:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
+  [new RegExp(`(${AUTHORIZATION}:\\s*${AUTH_SCHEME}\\s+)` + CREDENTIAL, "g"), `$1${REDACTED}`],
+  [new RegExp(String.raw`(["'\x60]\s*Bearer\s+)` + HEADER_TOKEN, "gi"), `$1${REDACTED}`],
+  [
+    new RegExp(String.raw`(["']Authorization["']\s*,\s*["'\x60]\s*(?:Bearer|Basic|Token|Bot)\s+)` + HEADER_TOKEN, "gi"),
+    `$1${REDACTED}`,
+  ],
+  [new RegExp(`(${HEADER_START}${X_API_KEY}:\\s*)` + HEADER_TOKEN, "g"), `$1${REDACTED}`],
+  [new RegExp(String.raw`((?<![\w-])` + X_API_KEY + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\s;{"'|&\x60]|export\s+)` + SECRET_ENV_KEY + String.raw`\s*=\s*)` + VALUE, "g"), `$1${REDACTED}`],
   [
     new RegExp(String.raw`((?<![\w-])["']?` + SECRET_FIELD + String.raw`["']?\s*:\s*)(["'])(?:\\.|(?!\2)[^\\])*\2`, "gi"),
