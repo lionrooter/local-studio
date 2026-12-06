@@ -243,3 +243,41 @@ test("redacts mixed-case schemes and quoted Digest arguments", () => {
     /dXNlcjpwYXNz|d1gest-credential|n0nce|r3sp|lowercase-only-credential|lowercasecredential/,
   );
 });
+
+test("redacts credentials embedded in database and service URLs", () => {
+  const md = exported(
+    user("postgres://admin:s3cr3tPassw0rd@db.internal:5432/app"),
+    user("mongodb+srv://user:SuperSecret1@cluster.mongodb.net/db"),
+    user("redis://:emptyUserPass@cache.internal:6379/0"),
+  );
+  assert.doesNotMatch(md, /s3cr3tPassw0rd|SuperSecret1|emptyUserPass/);
+  assert.match(md, /postgres:\/\/admin:\[redacted\]@db\.internal/);
+  assert.match(md, /mongodb\+srv:\/\/user:\[redacted\]@cluster/);
+});
+
+test("redacts SendGrid API keys", () => {
+  const md = exported(
+    user("SG.aBcDeFgHiJkLmNoPqRsTuV.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhI"),
+  );
+  assert.doesNotMatch(md, /aBcDeFgHiJkLmNoPqRsTuV|AbCdEfGhIjKlMnOpQrStUvWxYz/);
+  assert.match(md, /\[redacted\]/);
+});
+
+test("redacts secret access keys, session tokens and storage account keys", () => {
+  const md = exported(
+    user("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+    user("AWS_SESSION_TOKEN=FAKEsessionToken0000"),
+    user(
+      "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=Zm9vYmFyYmF6MDAwMA==;EndpointSuffix=core.windows.net",
+    ),
+  );
+  assert.doesNotMatch(md, /wJalrXUtnFEMI|FAKEsessionToken0000|Zm9vYmFyYmF6MDAwMA/);
+  assert.match(md, /AWS_SECRET_ACCESS_KEY=\[redacted\]/);
+  assert.match(md, /AccountKey:?=\[redacted\]|AccountKey=\[redacted\]/);
+});
+
+test("redacts Hugging Face organization tokens", () => {
+  const md = exported(user("token hf_org_abcdefghijklmnopqrstuvwxyz here"));
+  assert.doesNotMatch(md, /hf_org_abcdefghijklmnop/);
+  assert.match(md, /token \[redacted\] here/);
+});
