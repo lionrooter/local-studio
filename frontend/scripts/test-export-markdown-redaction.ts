@@ -136,10 +136,10 @@ test("keeps sentence punctuation after a redacted link", () => {
 test("redacts non-Bearer auth schemes and embedded X-Api-Key headers", () => {
   const md = exported(
     assistant(
-      "curl -H 'Authorization: Basic dXNlcjpwYXNz' -H 'X-Api-Key: opaque-credential' http://x",
+      "curl -H 'Authorization: Basic dXNlcjpwYXNz' -H 'X-Api-Key: k3y-credential' http://x",
     ),
   );
-  assert.doesNotMatch(md, /dXNlcjpwYXNz|opaque-credential/);
+  assert.doesNotMatch(md, /dXNlcjpwYXNz|k3y-credential/);
   assert.match(md, /Authorization: Basic \[redacted\]/);
   assert.match(md, /X-Api-Key: \[redacted\]/);
 });
@@ -167,5 +167,25 @@ test("keeps the closing backtick after a redacted Bearer value", () => {
 
 test("leaves quoted prose starting with an auth scheme word untouched", () => {
   const text = 'He said "Basic training" and "Token limits" apply.';
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts Digest headers, quoted non-Bearer schemes and form-encoded secrets", () => {
+  const md = exported(
+    user('Authorization: Digest username="u", nonce="n0nce", response="d1gest-credential"'),
+    assistant('headers.set("Authorization", "Token tok-credential")'),
+    user("client_secret=form-credential&grant_type=client_credentials"),
+  );
+  assert.doesNotMatch(md, /n0nce|d1gest-credential|tok-credential|form-credential/);
+  assert.match(md, /grant_type=client_credentials/);
+});
+
+test("keeps whole backtick-adjacent CLI secrets redacted", () => {
+  const md = exported(user("run `HF_TOKEN=abc`def` and --password=ab`cd-credential"));
+  assert.doesNotMatch(md, /abc|cd-credential/);
+});
+
+test("leaves auth header prose untouched", () => {
+  const text = "The X-Api-Key: header and Authorization: Basic authentication are both supported.";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
 });
