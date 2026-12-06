@@ -33,8 +33,8 @@ python3 collect.py --mode both --out-dir ./out \
   --monitor-interval 30 --monitor-count 20
 
 # then locally
-python3 scripts/logit-analysis/analyze.py out/sweep-*.jsonl out/monitor-*.jsonl \
-  -o glm52-logprobs.html
+python3 scripts/logit-analysis/analyze.py scripts/logit-analysis/out/sweep-*.jsonl \
+  scripts/logit-analysis/out/monitor-*.jsonl -o scripts/logit-analysis/out/glm52-logprobs.html
 ```
 
 No auth key is required for the in-box vLLM port (serve was started without

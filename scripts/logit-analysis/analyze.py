@@ -559,7 +559,7 @@ def load_records(paths: list[str]) -> list[dict]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Analyze GLM-5.2 logprob JSONL")
     ap.add_argument("files", nargs="+", help="sweep-*.jsonl and/or monitor-*.jsonl")
-    ap.add_argument("-o", "--out", default="glm52-logprobs.html")
+    ap.add_argument("-o", "--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "glm52-logprobs.html"))
     ap.add_argument("--base-url", default="http://127.0.0.1:8000")
     ap.add_argument("--model", default="glm-5.2")
     args = ap.parse_args()
@@ -577,6 +577,7 @@ def main() -> int:
         "files": ", ".join(os.path.basename(f) for f in args.files),
     }
     html_doc = build_html(agg, stab, mon, meta)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as f:
         f.write(html_doc)
 
