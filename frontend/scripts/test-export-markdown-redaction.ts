@@ -376,3 +376,53 @@ test("leaves password and signal prose untouched", () => {
   const text = "Bypass mode, a signal to me, and reset the password on maxi-shape.";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
 });
+
+test("redacts cookie and set-cookie header values", () => {
+  const md = exported(
+    user("Cookie: session=supersecretsession"),
+    user("Set-Cookie: sid=also-secret; HttpOnly; Secure"),
+  );
+  assert.doesNotMatch(md, /supersecretsession|also-secret/);
+  assert.match(md, /Cookie: \[redacted\]/);
+  assert.match(md, /Set-Cookie: \[redacted\]/);
+});
+
+test("redacts non-standard authorization schemes with credential-looking values", () => {
+  const md = exported(
+    user("Authorization: SSWS opaque-credential"),
+    user("Authorization: Hawk abc123"),
+  );
+  assert.doesNotMatch(md, /opaque-credential|abc123/);
+  assert.match(md, /Authorization: SSWS \[redacted\]/);
+  assert.match(md, /Authorization: Hawk \[redacted\]/);
+});
+
+test("keeps auth-scheme prose untouched after adding generic scheme support", () => {
+  const text: string =
+    "The X-Api-Key: header and Authorization: Basic authentication are both supported.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts bare bearer credentials outside quoted contexts", () => {
+  const md = exported(user("send Bearer opaque-credential here"));
+  assert.doesNotMatch(md, /opaque-credential/);
+  assert.match(md, /send Bearer \[redacted\] here/);
+});
+
+test("redacts PGP private key blocks", () => {
+  const md = exported(
+    user(
+      "pem -----BEGIN PGP PRIVATE KEY BLOCK-----\nABC123DEF\nGHI789\n-----END PGP PRIVATE KEY BLOCK----- tail",
+    ),
+  );
+  assert.doesNotMatch(md, /ABC123DEF|GHI789/);
+  assert.match(md, /pem \[redacted\] tail/);
+});
+
+test("redacts OAuth session identifier query params", () => {
+  const md = exported(
+    user("https://auth.example/callback?sessionid=abc123&state=xyz&jsessionid=def456"),
+  );
+  assert.doesNotMatch(md, /sessionid=abc123|jsessionid=def456/);
+  assert.match(md, /sessionid=\[redacted\]/);
+});

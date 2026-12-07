@@ -6,7 +6,7 @@ const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
 const SECRET_ENV_KEY = String.raw`(?:API_KEY|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
 const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_token|access_token|refresh_token|id_token|token|secret|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
-const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential))`;
+const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
 const SECRET_FORM = String.raw`(?:api_key|(?:access|refresh|id)_token|client_secret|password)`;
 const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-token|hf-token|token|secret|client-secret|password)`;
 const caseless = (word: string): string =>
@@ -60,10 +60,16 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])xai-[A-Za-z0-9]{20,}/g, REDACTED],
   [/(?<![A-Za-z0-9])whsec_[A-Za-z0-9]{16,}/g, REDACTED],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
+  [/^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]*/gim, `$1${REDACTED}`],
+  [
+    /(\bAuthorization\s*:\s*)([A-Za-z][A-Za-z0-9._-]*)[ \t]+([A-Za-z0-9._~+/=-]*[\d._~+/=-][A-Za-z0-9._~+/=-]*)/gi,
+    `$1$2 [redacted]`,
+  ],
+  [/\b([Bb]earer\s+)([A-Za-z0-9._~+/=-]*[\d._~+/=-][A-Za-z0-9._~+/=-]*)/g, `$1${REDACTED}`],
 ];
 
 const PEM_BLOCK =
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g;
 
 export const redactSecretLine = (line: string): string =>
   SECRET_RULES.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
