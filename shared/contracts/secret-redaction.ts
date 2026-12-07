@@ -6,7 +6,7 @@ const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
 const SECRET_ENV_KEY = String.raw`(?:API_KEY|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
 const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_token|access_token|refresh_token|id_token|token|secret|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
-const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key)`;
+const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential))`;
 const SECRET_FORM = String.raw`(?:api_key|(?:access|refresh|id)_token|client_secret|password)`;
 const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-token|hf-token|token|secret|client-secret|password)`;
 const caseless = (word: string): string =>
@@ -58,6 +58,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])NRAK-[A-Z0-9]{20,}(?![A-Za-z0-9])/gi, REDACTED],
   [/(?<![A-Za-z0-9])gsk_[A-Za-z0-9]{20,}/g, REDACTED],
   [/(?<![A-Za-z0-9])xai-[A-Za-z0-9]{20,}/g, REDACTED],
+  [/(?<![A-Za-z0-9])whsec_[A-Za-z0-9]{16,}/g, REDACTED],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
 ];
 

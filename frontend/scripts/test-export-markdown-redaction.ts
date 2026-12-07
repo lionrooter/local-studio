@@ -317,6 +317,25 @@ test("redacts Azure Service Bus keys and SAS signatures", () => {
   assert.match(md, /sig=\[redacted\]/);
 });
 
+test("redacts presigned URL signatures and session tokens", () => {
+  const md = exported(
+    user(
+      "GET https://bucket.s3.amazonaws.com/key?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abcdef1234567890&X-Amz-Security-Token=supersecret-token-value",
+    ),
+    user("signed https://storage.example/object?X-Goog-Signature=deadbeefdeadbeef"),
+  );
+  assert.doesNotMatch(md, /abcdef1234567890|supersecret-token-value|deadbeefdeadbeef/);
+  assert.match(md, /X-Amz-Signature=\[redacted\]/);
+  assert.match(md, /X-Amz-Security-Token=\[redacted\]/);
+  assert.match(md, /X-Goog-Signature=\[redacted\]/);
+});
+
+test("redacts Stripe webhook signing secrets", () => {
+  const secret = ["whsec", "0123456789abcdef0123456789abcdef"].join("_");
+  assert.doesNotMatch(exported(user(`signing ${secret}`)), /0123456789abcdef/);
+  assert.match(exported(user(`signing ${secret} here`)), /signing \[redacted\] here/);
+});
+
 test("leaves password and signal prose untouched", () => {
   const text = "Bypass mode, a signal to me, and reset the password on maxi-shape.";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
