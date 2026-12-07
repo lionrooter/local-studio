@@ -281,3 +281,43 @@ test("redacts Hugging Face organization tokens", () => {
   assert.doesNotMatch(md, /hf_org_abcdefghijklmnop/);
   assert.match(md, /token \[redacted\] here/);
 });
+
+test("redacts password, passphrase and PWD env assignments", () => {
+  const md = exported(
+    user("DB_PASSWORD=hunter2pass"),
+    user("PASSWORD=letmein-now"),
+    user("MYSQL_PWD=s3cretpw"),
+    user("SERVICE_PASSPHRASE=correcthorsebattery"),
+  );
+  assert.doesNotMatch(md, /hunter2pass|letmein-now|s3cretpw|correcthorsebattery/);
+  assert.match(md, /DB_PASSWORD=\[redacted\]/);
+  assert.match(md, /MYSQL_PWD=\[redacted\]/);
+});
+
+test("redacts Twilio, New Relic, Groq and xAI provider tokens", () => {
+  const joined = (...parts: string[]) => parts.join("");
+  const md = exported(
+    user(`twilio ${joined("SK", "0123456789abcdef", "0123456789abcdef")}`),
+    user(`acct ${joined("AC", "0987654321fedcba", "0987654321fedcba")}`),
+    user(`newrelic ${joined("NRAK", "-", "ABCDEFGHIJKLMNOPQRST1234")}`),
+    user(`groq ${joined("gsk", "_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+    user(`xai ${joined("xai", "-", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+  );
+  assert.doesNotMatch(md, /SK0123456789abcdef|AC0987654321fedcba|NRAK-|gsk_|xai-/);
+  assert.match(md, /twilio \[redacted\]/);
+});
+
+test("redacts Azure Service Bus keys and SAS signatures", () => {
+  const md = exported(
+    user("Endpoints=sb://acme.servicebus.windows.net/;SharedAccessKey=abc123def456hI=;"),
+    user("open https://acme.blob.core.windows.net/c?sv=2021&sig=abc%2Fdef%3D&x=1"),
+  );
+  assert.doesNotMatch(md, /abc123def456hI|abc%2Fdef%3D/);
+  assert.match(md, /SharedAccessKey=\[redacted\]/);
+  assert.match(md, /sig=\[redacted\]/);
+});
+
+test("leaves password and signal prose untouched", () => {
+  const text = "Bypass mode, a signal to me, and reset the password on maxi-shape.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
