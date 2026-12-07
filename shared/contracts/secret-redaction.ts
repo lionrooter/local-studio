@@ -1,10 +1,10 @@
 const REDACTED = "[redacted]";
-const TOKEN = String.raw`[^\s;,"']+`;
+const TOKEN = String.raw`[^\s;,"'&]+`;
 const HEADER_TOKEN = String.raw`[^\s;,"'\x60]+`;
 const CREDENTIAL = String.raw`(?=[^\s;,"'\x60]*[\d=+/A-Z])` + HEADER_TOKEN;
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
-const SECRET_ENV_KEY = String.raw`(?:API_KEY|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
+const SECRET_ENV_KEY = String.raw`(?:API_KEY|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
 const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_token|access_token|refresh_token|id_token|token|secret|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
 const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential))`;
 const SECRET_FORM = String.raw`(?:api_key|(?:access|refresh|id)_token|client_secret|password)`;
@@ -33,7 +33,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [new RegExp(`(${HEADER_START}${X_API_KEY}:\\s*)` + HEADER_TOKEN, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?<![\w-])` + X_API_KEY + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
-  [new RegExp(String.raw`((?:^|[\s;{"'|&\x60]|export\s+)` + SECRET_ENV_KEY + String.raw`\s*=\s*)` + VALUE, "g"), `$1${REDACTED}`],
+  [new RegExp(String.raw`((?:^|[\s;{"'|\x60]|export\s+)` + SECRET_ENV_KEY + String.raw`\s*=\s*)` + VALUE, "gi"), `$1${REDACTED}`],
   [
     new RegExp(String.raw`((?<![\w-])["']?` + SECRET_FIELD + String.raw`["']?\s*:\s*)(["'])(?:\\.|(?!\2)[^\\])*\2`, "gi"),
     `$1$2${REDACTED}$2`,
@@ -41,7 +41,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`((?:^|\s)--` + SECRET_FLAG + String.raw`)(\s+|=)` + VALUE, "gi"), `$1$2${REDACTED}`],
   [new RegExp(String.raw`([?&]` + SECRET_QUERY + "=)" + QUERY_VALUE, "gi"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\s"'\x60])` + SECRET_FORM + "=)" + QUERY_VALUE, "g"), `$1${REDACTED}`],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s@/]+)(@)/gi, `$1${REDACTED}$3`],
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s]+)(@)/gi, `$1${REDACTED}$3`],
   [/(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|hf_(?:[A-Za-z0-9]+_)*[A-Za-z0-9]{16,})/g, REDACTED],
   [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9-])glpat-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9-])/g, REDACTED],

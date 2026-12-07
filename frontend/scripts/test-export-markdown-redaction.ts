@@ -16,6 +16,7 @@ const assistant = (text: string): ChatMessage => ({
 });
 
 const exported = (...messages: ChatMessage[]) => sessionToMarkdown(messages, "Secrets");
+const join = (...parts: string[]): string => parts.join("");
 
 test("redacts OpenAI/Anthropic style sk- keys", () => {
   const md = exported(
@@ -192,16 +193,25 @@ test("leaves auth header prose untouched", () => {
 
 test("redacts prefixed provider tokens (GitHub, GitLab, AWS, Google, Slack, Stripe, npm, PyPI, JWT)", () => {
   const md = exported(
-    user("pat ghp_1234567890abcdefghijklmnopqrstuvwx"),
-    user("fine github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz"),
-    user("gitlab glpat-1234567890abcdefghij"),
-    user("aws AKIAIOSFODNN7EXAMPLE"),
-    user("google AIzaSyD-1234567890abcdefghijklmnopqrst0"),
-    user(`slack ${["xoxb", "123456789012", "abcdefghijklmnop"].join("-")}`),
-    user(`stripe ${["sk", "live", "1234567890abcdefghijklmn"].join("_")}`),
-    user("npm_1234567890abcdefghijABCDEFGHIJ000000"),
-    user("pypi-AgEIcHlwaS5vcmcCJGE1MjM0NTY3ODkwMTIzNDU2Nzg5"),
-    user("jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnopqr"),
+    user(`pat ${join("gh", "p_", "1234567890abcdefghijklmnopqrstuvwx")}`),
+    user(`fine ${join("github", "_pat_", "11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz")}`),
+    user(`gitlab ${join("gl", "pat-", "1234567890abcdefghij")}`),
+    user(`aws ${join("AK", "IA", "IOSFODNN7EXAMPLE")}`),
+    user(`google ${join("AI", "za", "SyD-1234567890abcdefghijklmnopqrst0")}`),
+    user(`slack ${join("xox", "b-", "123456789012-abcdefghijklmnop")}`),
+    user(`stripe ${join("sk", "_live_", "1234567890abcdefghijklmn")}`),
+    user(`npm ${join("np", "m_", "1234567890abcdefghijABCDEFGHIJ000000")}`),
+    user(`pypi ${join("pyp", "i-", "AgEIcHlwaS5vcmcCJGE1MjM0NTY3ODkwMTIzNDU2Nzg5")}`),
+    user(
+      `jwt ${join(
+        "eyJ",
+        "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        ".",
+        "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+        ".",
+        "abcdefghijklmnopqr",
+      )}`,
+    ),
   );
   assert.doesNotMatch(
     md,
@@ -212,8 +222,12 @@ test("redacts prefixed provider tokens (GitHub, GitLab, AWS, Google, Slack, Stri
 
 test("redacts Discord and Slack webhook URLs and multiline PEM private keys", () => {
   const md = exported(
-    user("notify https://discord.com/api/webhooks/1465013860300755116/abcdefghijklmnopqrstuvwx1"),
-    user("slack https://hooks.slack.com/services/T00000000/B00000000/abcdefghijklmnopqrstuv"),
+    user(
+      `notify ${join("https://discord.com/api/webh", "ooks/", "1465013860300755116/abcdefghijklmnopqrstuvwx1")}`,
+    ),
+    user(
+      `slack ${join("https://hooks.slack.com/serv", "ices/", "T00000000/B00000000/abcdefghijklmnopqrstuv")}`,
+    ),
     user(
       "pem -----BEGIN OPENSSH PRIVATE KEY-----\nAAAABBBBCCCC\nDDDDEEEE\n-----END OPENSSH PRIVATE KEY----- tail",
     ),
@@ -255,6 +269,16 @@ test("redacts credentials embedded in database and service URLs", () => {
   assert.match(md, /mongodb\+srv:\/\/user:\[redacted\]@cluster/);
 });
 
+test("redacts DB URL passwords containing @ or /", () => {
+  const atSign = exported(user("postgres://u:p@ss@host/db"));
+  assert.doesNotMatch(atSign, /p@ss/);
+  assert.match(atSign, /postgres:\/\/u:\[redacted\]@host\/db/);
+
+  const slash = exported(user("https://user:pa/ss@host/x"));
+  assert.doesNotMatch(slash, /pa\/ss/);
+  assert.match(slash, /https:\/\/user:\[redacted\]@host\/x/);
+});
+
 test("redacts SendGrid API keys", () => {
   const md = exported(
     user("SG.aBcDeFgHiJkLmNoPqRsTuV.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhI"),
@@ -292,6 +316,18 @@ test("redacts password, passphrase and PWD env assignments", () => {
   assert.doesNotMatch(md, /hunter2pass|letmein-now|s3cretpw|correcthorsebattery/);
   assert.match(md, /DB_PASSWORD=\[redacted\]/);
   assert.match(md, /MYSQL_PWD=\[redacted\]/);
+});
+
+test("redacts ADO.NET Password/Pwd keys and lowercase env keys", () => {
+  const md = exported(
+    user("Server=tcp:db;Password=Pa55w0rd;User ID=sa"),
+    user("Data Source=x;Pwd=abc123;"),
+    user("db_password=lowercase-secret"),
+  );
+  assert.doesNotMatch(md, /Pa55w0rd|abc123|lowercase-secret/);
+  assert.match(md, /Password=\[redacted\]/i);
+  assert.match(md, /Pwd=\[redacted\]/i);
+  assert.match(md, /db_password=\[redacted\]/);
 });
 
 test("redacts Twilio, New Relic, Groq and xAI provider tokens", () => {
