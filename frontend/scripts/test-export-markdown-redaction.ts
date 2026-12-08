@@ -426,3 +426,42 @@ test("redacts OAuth session identifier query params", () => {
   assert.doesNotMatch(md, /sessionid=abc123|jsessionid=def456/);
   assert.match(md, /sessionid=\[redacted\]/);
 });
+
+test("redacts credential-bearing custom headers", () => {
+  const md = exported(
+    user("X-Auth-Token: opaque-credential"),
+    user("X-MCP-Token: opaque-credential"),
+    user("Private-Token: opaque-credential"),
+    user("X-Hub-Signature-256: sha256=opaque-credential"),
+  );
+  assert.doesNotMatch(md, /opaque-credential|sha256=opaque/);
+  assert.match(md, /X-Auth-Token: \[redacted\]/);
+  assert.match(md, /Private-Token: \[redacted\]/);
+  assert.match(md, /X-Hub-Signature-256: \[redacted\]/);
+});
+
+test("keeps non-credential custom headers and API version headers untouched", () => {
+  const text = "X-Api-Version: 2024-01-01";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts known authorization schemes with opaque lowercase credentials", () => {
+  const md = exported(
+    user("Authorization: ApiKey opaquecredential"),
+    user("Authorization: AWS4-HMAC-SHA256 opaquecredential"),
+  );
+  assert.doesNotMatch(md, /opaquecredential/);
+  assert.match(md, /Authorization: ApiKey \[redacted\]/);
+  assert.match(md, /Authorization: AWS4-HMAC-SHA256 \[redacted\]/);
+});
+
+test("redacts Shopify, Sentry, RubyGems, DigitalOcean and GitLab runner tokens", () => {
+  const md = exported(
+    user(`shop ${join("shp", "at_", "0123456789abcdef0123456789abcdef")}`),
+    user(`sentry ${join("sntryu_", "0123456789abcdef0123456789abcdef")}`),
+    user(`gems ${join("rubygems_", "0123456789abcdef0123456789abcdef")}`),
+    user(`ocean ${join("dop_v1_", "0123456789abcdef".repeat(4))}`),
+    user(`runner ${join("gl", "rt-", "0123456789abcdefghij")}`),
+  );
+  assert.doesNotMatch(md, /shpat_|sntryu_|rubygems_|dop_v1_|glrt-/);
+});
