@@ -16,6 +16,7 @@ const AUTHORIZATION = caseless("authorization");
 const X_API_KEY = caseless("x-api-key");
 const HEADER_START = String.raw`(?:^|["'\x60])\s*`;
 const QUERY_VALUE = String.raw`[^&\s#"'\x60]*(?<![)\]>.,;:!?])`;
+const OPAQUE_CREDENTIAL = String.raw`(?=[A-Za-z0-9._~+/=-]*[\d_~+/=-])[A-Za-z0-9._~+/=-]{15,}[A-Za-z0-9_~+/=-]`;
 
 const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(Authorization:\s*Digest\s+)[^\r\n]+/gi, `$1${REDACTED}`],
@@ -65,19 +66,19 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])do[op]_v1_[a-f0-9]{64}(?![A-Za-z0-9])/g, REDACTED],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
   [
-    /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-[a-z0-9-]*(?:token|key|secret|auth|signature)[a-z0-9-]*|private-token|authentication)(?:\*\*)?[ \t]*:[ \t]*)[^\r\n]+/gim,
+    /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*|private-token)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+/gim,
     `$1${REDACTED}`,
   ],
-  [/^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]*/gim, `$1${REDACTED}`],
+  [/^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]+/gim, `$1${REDACTED}`],
   [
     /(\bAuthorization\s*:\s*(?:ApiKey|SharedKey|SharedAccessSignature|AWS4-HMAC-SHA256|SSWS|Hawk)\s+)[A-Za-z0-9._~+/-]+/gi,
     `$1${REDACTED}`,
   ],
   [
-    /(\bAuthorization\s*:\s*)([A-Za-z][A-Za-z0-9._-]*)[ \t]+([A-Za-z0-9._~+/=-]*[\d._~+/=-][A-Za-z0-9._~+/=-]*)/gi,
-    `$1$2 [redacted]`,
+    new RegExp(String.raw`(\bAuthorization\s*:\s*[A-Za-z][A-Za-z0-9._-]*[ \t]+)` + OPAQUE_CREDENTIAL, "gi"),
+    `$1${REDACTED}`,
   ],
-  [/\b([Bb]earer\s+)([A-Za-z0-9._~+/=-]*[\d._~+/=-][A-Za-z0-9._~+/=-]*)/g, `$1${REDACTED}`],
+  [new RegExp(String.raw`(\b[Bb]earer\s+)` + OPAQUE_CREDENTIAL, "g"), `$1${REDACTED}`],
 ];
 
 const PEM_BLOCK =

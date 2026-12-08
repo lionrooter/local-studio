@@ -465,3 +465,22 @@ test("redacts Shopify, Sentry, RubyGems, DigitalOcean and GitLab runner tokens",
   );
   assert.doesNotMatch(md, /shpat_|sntryu_|rubygems_|dop_v1_|glrt-/);
 });
+
+test("keeps bearer, header-like and authentication prose untouched", () => {
+  for (const text of [
+    "Send the Bearer token.",
+    "Use Bearer token-based auth for v2.",
+    "X-Author: Bryan",
+    "X-Keyboard-Layout: us",
+    "Authentication: uses the OAuth2 flow",
+    "Authorization: see docs/auth.md.",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("keeps bold markup intact when redacting bold credential headers", () => {
+  const md = exported(user("**X-Auth-Token:** opaque-credential"));
+  assert.doesNotMatch(md, /opaque-credential/);
+  assert.match(md, /\*\*X-Auth-Token:\*\* \[redacted\]/);
+});
