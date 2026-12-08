@@ -466,6 +466,21 @@ test("redacts Shopify, Sentry, RubyGems, DigitalOcean and GitLab runner tokens",
   assert.doesNotMatch(md, /shpat_|sntryu_|rubygems_|dop_v1_|glrt-/);
 });
 
+test("redacts Vault, Databricks, Doppler, Linear and Telegram bot tokens", () => {
+  const md = exported(
+    user(`vault ${join("hvs.", "CAESIJ0123456789abcdefABCDEF")}`),
+    user(`batch ${join("hvb.", "0123456789abcdefghijABCDEF")}`),
+    user(`dbx ${join("dapi", "0123456789abcdef0123456789abcdef")}`),
+    user(`doppler ${join("dp.pt.", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
+    user(`linear ${join("lin_api_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+    user(`telegram 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw1`),
+  );
+  assert.doesNotMatch(
+    md,
+    /hvs\.CAES|hvb\.0123|dapi012345|dp\.pt\.0123|lin_api_0123|123456789:AAHdq/,
+  );
+});
+
 test("keeps bearer, header-like and authentication prose untouched", () => {
   for (const text of [
     "Send the Bearer token.",

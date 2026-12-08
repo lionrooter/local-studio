@@ -64,6 +64,11 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])sntry[su]_[A-Za-z0-9_-]{16,}/g, REDACTED],
   [/(?<![A-Za-z0-9])rubygems_[A-Za-z0-9_-]{16,}/g, REDACTED],
   [/(?<![A-Za-z0-9])do[op]_v1_[a-f0-9]{64}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])hv[sbr]\.[A-Za-z0-9._-]{20,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])dapi[0-9a-f]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])dp\.pt\.[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])lin_api_[A-Za-z0-9]{30,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, REDACTED],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
   [
     /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*|private-token)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+/gim,
