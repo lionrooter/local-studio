@@ -69,6 +69,25 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])dp\.pt\.[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9])lin_api_[A-Za-z0-9]{30,}(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9])\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])pplx-[A-Za-z0-9]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])sbp_[A-Za-z0-9]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])pcsk_[A-Za-z0-9]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])tgp_v1_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [
+    /(?<![A-Za-z0-9])secret_(?=[A-Za-z0-9]{40,}(?![A-Za-z0-9]))(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g,
+    REDACTED,
+  ],
+  [/(?<![A-Za-z0-9])ya29\.[A-Za-z0-9._-]{20,}(?![A-Za-z0-9._-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])v1\.0_[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [
+    /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}(?![A-Za-z0-9_-])/g,
+    REDACTED,
+  ],
+  [/(?<![A-Za-z0-9])apify_api_[A-Za-z0-9]{20,}(?![A-Za-z0-9])/g, REDACTED],
+  [
+    /(?<![A-Za-z0-9/+])(?=[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+]))(?=[A-Za-z0-9/+]*[A-Z])(?=[A-Za-z0-9/+]*[a-z])(?=[A-Za-z0-9/+]*[0-9])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])/g,
+    REDACTED,
+  ],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
   [
     /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*|private-token)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+/gim,

@@ -499,3 +499,35 @@ test("keeps bold markup intact when redacting bold credential headers", () => {
   assert.doesNotMatch(md, /opaque-credential/);
   assert.match(md, /\*\*X-Auth-Token:\*\* \[redacted\]/);
 });
+
+test("redacts Perplexity, Supabase, Pinecone, Together, Notion and Apify tokens", () => {
+  const md = exported(
+    user(`perplexity ${join("pp", "lx-", "0123456789abcdef0123456789abcdef")}`),
+    user(`supabase ${join("s", "bp_", "0123456789abcdef0123456789abcdef")}`),
+    user(`pinecone ${join("pc", "sk_", "0123456789abcdef0123456789abcdef")}`),
+    user(`together ${join("tgp", "_v1_", "0123456789abcdef0123456789abcdef")}`),
+    user(`notion ${join("secret_", "0123456789abcdef0123456789abcdef0123456789abcdef")}`),
+    user(`apify ${join("apify", "_api_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+  );
+  assert.doesNotMatch(md, /pplx-0123|sbp_0123|pcsk_0123|tgp_v1_0123|secret_0123|apify_api_0123/);
+});
+
+test("redacts Google OAuth, Cloudflare and Discord bot tokens", () => {
+  const md = exported(
+    user(`google ${join("ya", "29.", "a0AfH6Sabcdefghijklmnopqrstuvwxyz012345")}`),
+    user(
+      `cf ${join("v1.0", "_", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567a")}`,
+    ),
+    user(
+      `discord ${join("MTQ2NTAxMzg2MDMwMDc1NTExNg", ".GxYzAb.", "abcdefghijklmnopqrstuvwxyz1234")}`,
+    ),
+  );
+  assert.doesNotMatch(md, /ya29\.|v1\.0_0123|MTQ2NTAx/);
+});
+
+test("redacts standalone 40-character AWS secret access keys", () => {
+  const secret = join("wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY");
+  const md = exported(user(`creds ${secret} here`));
+  assert.doesNotMatch(md, /wJalrXUtnFEMI/);
+  assert.match(md, /creds \[redacted\] here/);
+});
