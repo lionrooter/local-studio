@@ -80,11 +80,11 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     /(?<![A-Za-z0-9])secret_(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g,
     REDACTED,
   ],
-  [/(?<![A-Za-z0-9])ya29\.[A-Za-z0-9._-]*[A-Za-z0-9_-](?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])ya29\.[A-Za-z0-9._-]{19,}[A-Za-z0-9_-](?![A-Za-z0-9_-])/g, REDACTED],
   [/(?<![A-Za-z0-9])v1\.0-[a-f0-9]{24}-[a-f0-9]{146}(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9])cf(?:ut|at)_[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, REDACTED],
   [
-    /(?<![A-Za-z0-9_-])(?<!\.[A-Za-z0-9_-])[MNO][A-Za-z0-9]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])/g,
+    /(?<![A-Za-z0-9_.-])[MNO][DTjz][A-Za-z0-9]{22,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])/g,
     REDACTED,
   ],
   [/(?<![A-Za-z0-9])apify_api_[A-Za-z0-9]{20,}(?![A-Za-z0-9])/g, REDACTED],

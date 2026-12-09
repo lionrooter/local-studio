@@ -527,11 +527,21 @@ test("redacts Google OAuth, Cloudflare and Discord bot tokens", () => {
       `cf ${join("v1.0-", "0123456789abcdef01234567", "-", "0123456789abcdef".repeat(9), "01")}`,
     ),
     user(`cf2 ${join("cf", "ut_", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
+    user(`cf3 ${join("cf", "at_", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
     user(
       `discord ${join("MTQ2NTAxMzg2MDMwMDc1NTExNg", ".GxYzAb.", "abcdefghijklmnopqrstuvwxyz1234")}`,
     ),
   );
-  assert.doesNotMatch(md, /ya29\.|v1\.0-0123|cfut_|MTQ2NTAx/);
+  assert.doesNotMatch(md, /ya29\.|v1\.0-0123|cfut_|cfat_|MTQ2NTAx/);
+});
+
+test("keeps short Google OAuth doc placeholders untouched", () => {
+  for (const text of [
+    "Google tokens start with ya29.a0 or ya29.xxx in docs.",
+    "e.g. ya29.example-token",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
 });
 
 test("keeps the sentence period after a redacted Google OAuth token", () => {
@@ -563,6 +573,10 @@ test("keeps paths, HF model IDs, CamelCase identifiers and dotted chains intact"
     "local_owner_controller_v1.status.active_inference_connections_total",
     "local-studio-production-db.docker.internal-cluster-east-1-node01",
     "commit d670460b4b4aece5915caf5c68d12f560a9fe3e4 landed",
+    "pkg.ModelContextProtocolServer.format.normalizeTrajectoryMessages",
+    "ModelContextProtocolServer.format.normalizeTrajectoryMessages",
+    "MainProductionDatabaseHost.docker.internal-cluster-east-1-node01",
+    "a.MTQ2NTAxMzg2MDMwMDc1NTExNg.GxYzAb.abcdefghijklmnopqrstuvwxyz1234",
   ]) {
     assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
   }
