@@ -504,12 +504,20 @@ test("redacts Perplexity, Supabase, Pinecone, Together, Notion and Apify tokens"
   const md = exported(
     user(`perplexity ${join("pp", "lx-", "0123456789abcdef0123456789abcdef")}`),
     user(`supabase ${join("s", "bp_", "0123456789abcdef0123456789abcdef")}`),
-    user(`pinecone ${join("pc", "sk_", "0123456789abcdef0123456789abcdef")}`),
+    user(`supabase-secret ${join("sb_secret_", "0123456789abcdefghijklmnop")}`),
+    user(`supabase-oauth ${join("sbp_oauth_", "0123456789abcdefghij")}`),
+    user(
+      `pinecone ${join("pc", "sk_", "4x7aBc_", "8dEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWxYz")}`,
+    ),
     user(`together ${join("tgp", "_v1_", "0123456789abcdef0123456789abcdef")}`),
     user(`notion ${join("secret_", "0123456789abcdef0123456789abcdef0123456789abcdef")}`),
+    user(`notion-new ${join("ntn_", "0123456789abcdef0123456789abcdef0123456789")}`),
     user(`apify ${join("apify", "_api_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
   );
-  assert.doesNotMatch(md, /pplx-0123|sbp_0123|pcsk_0123|tgp_v1_0123|secret_0123|apify_api_0123/);
+  assert.doesNotMatch(
+    md,
+    /pplx-0123|sbp_0123|sb_secret_|sbp_oauth_|pcsk_4x7|tgp_v1_0123|secret_0123|ntn_0123|apify_api_0123/,
+  );
 });
 
 test("redacts Google OAuth, Cloudflare and Discord bot tokens", () => {
@@ -518,25 +526,44 @@ test("redacts Google OAuth, Cloudflare and Discord bot tokens", () => {
     user(
       `cf ${join("v1.0-", "0123456789abcdef01234567", "-", "0123456789abcdef".repeat(9), "01")}`,
     ),
+    user(`cf2 ${join("cf", "ut_", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
     user(
       `discord ${join("MTQ2NTAxMzg2MDMwMDc1NTExNg", ".GxYzAb.", "abcdefghijklmnopqrstuvwxyz1234")}`,
     ),
   );
-  assert.doesNotMatch(md, /ya29\.|v1\.0-0123|MTQ2NTAx/);
+  assert.doesNotMatch(md, /ya29\.|v1\.0-0123|cfut_|MTQ2NTAx/);
 });
 
-test("redacts standalone 40-character AWS secret access keys", () => {
-  const secret = join("wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY");
-  const md = exported(user(`creds ${secret} here`));
-  assert.doesNotMatch(md, /wJalrXUtnFEMI/);
-  assert.match(md, /creds \[redacted\] here/);
+test("keeps the sentence period after a redacted Google OAuth token", () => {
+  assert.match(
+    exported(user("see ya29.a0AfH6Sabcdefghijklmnopqrstuvwxyz012345.")),
+    /^## You\n\nsee \[redacted\]\.$/m,
+  );
 });
 
-test("keeps git SHAs and 40-character filesystem paths intact", () => {
+test("leaves bare 40-character tokens alone without AWS context", () => {
+  const bare = join("wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY");
+  const text = `creds ${bare} here`;
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("keeps AWS secret assignments redacted", () => {
+  const bare = join("wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY");
+  assert.doesNotMatch(exported(user(`AWS_SECRET_ACCESS_KEY=${bare}`)), /wJalrXUtnFEMI/);
+});
+
+test("keeps paths, HF model IDs, CamelCase identifiers and dotted chains intact", () => {
   for (const text of [
-    "commit 0d6b0e4cecffabf90b94b94af76b9a298fc20a62 landed",
+    "path /Users/bryan/Projects/LocalStudio/v2/App ok",
     "open /srv/data/paperclip/studio/home/Agent1/x now",
+    "model NousResearch/Hermes3Llama31B8InstructFP8 loaded",
+    "fn handleOAuth2CallbackResponseValidationV1()",
+    "sessionToMarkdownExporter.format.normalizeTrajectoryMessages",
+    "pkg.sessionToMarkdownExporter.format.normalizeTrajectoryMessages.call",
+    "local_owner_controller_v1.status.active_inference_connections_total",
+    "local-studio-production-db.docker.internal-cluster-east-1-node01",
+    "commit d670460b4b4aece5915caf5c68d12f560a9fe3e4 landed",
   ]) {
-    assert.match(exported(user(text)), new RegExp(text.replace(/[/.]/g, "\\$&")));
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
   }
 });
