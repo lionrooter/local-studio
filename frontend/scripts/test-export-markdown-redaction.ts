@@ -16,6 +16,7 @@ const assistant = (text: string): ChatMessage => ({
 });
 
 const exported = (...messages: ChatMessage[]) => sessionToMarkdown(messages, "Secrets");
+const join = (...parts: string[]): string => parts.join("");
 
 test("redacts OpenAI/Anthropic style sk- keys", () => {
   const md = exported(
@@ -190,6 +191,57 @@ test("leaves auth header prose untouched", () => {
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
 });
 
+test("redacts prefixed provider tokens (GitHub, GitLab, AWS, Google, Slack, Stripe, npm, PyPI, JWT)", () => {
+  const md = exported(
+    user(`pat ${join("gh", "p_", "1234567890abcdefghijklmnopqrstuvwx")}`),
+    user(`fine ${join("github", "_pat_", "11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz")}`),
+    user(`gitlab ${join("gl", "pat-", "1234567890abcdefghij")}`),
+    user(`aws ${join("AK", "IA", "IOSFODNN7EXAMPLE")}`),
+    user(`google ${join("AI", "za", "SyD-1234567890abcdefghijklmnopqrst0")}`),
+    user(`slack ${join("xox", "b-", "123456789012-abcdefghijklmnop")}`),
+    user(`stripe ${join("sk", "_live_", "1234567890abcdefghijklmn")}`),
+    user(`npm ${join("np", "m_", "1234567890abcdefghijABCDEFGHIJ000000")}`),
+    user(`pypi ${join("pyp", "i-", "AgEIcHlwaS5vcmcCJGE1MjM0NTY3ODkwMTIzNDU2Nzg5")}`),
+    user(
+      `jwt ${join(
+        "eyJ",
+        "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        ".",
+        "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+        ".",
+        "abcdefghijklmnopqr",
+      )}`,
+    ),
+  );
+  assert.doesNotMatch(
+    md,
+    /ghp_1234567890|github_pat_11|glpat-|AKIAIOSFODNN7|AIzaSy|xoxb-|sk_live_|npm_1234|pypi-AgEI|eyJhbGci/i,
+  );
+  assert.match(md, /pat \[redacted\]/);
+});
+
+test("redacts Discord and Slack webhook URLs and multiline PEM private keys", () => {
+  const md = exported(
+    user(
+      `notify ${join("https://discord.com/api/webh", "ooks/", "1465013860300755116/abcdefghijklmnopqrstuvwx1")}`,
+    ),
+    user(
+      `slack ${join("https://hooks.slack.com/serv", "ices/", "T00000000/B00000000/abcdefghijklmnopqrstuv")}`,
+    ),
+    user(
+      "pem -----BEGIN OPENSSH PRIVATE KEY-----\nAAAABBBBCCCC\nDDDDEEEE\n-----END OPENSSH PRIVATE KEY----- tail",
+    ),
+  );
+  assert.doesNotMatch(md, /14650|T00000000|AAAABBBBCCCC|DDDDEEEE/);
+  assert.match(md, /notify \[redacted\]/);
+  assert.match(md, /pem \[redacted\] tail/);
+});
+
+test("leaves non-secret lookalikes untouched", () => {
+  const text = "ports 8080, path /models/hf_cache, tokens/sec 42, and Basic training.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
 test("redacts mixed-case schemes and quoted Digest arguments", () => {
   const md = exported(
     user("Authorization: bAsIc dXNlcjpwYXNz"),
@@ -204,4 +256,328 @@ test("redacts mixed-case schemes and quoted Digest arguments", () => {
     md,
     /dXNlcjpwYXNz|d1gest-credential|n0nce|r3sp|lowercase-only-credential|lowercasecredential/,
   );
+});
+
+test("redacts credentials embedded in database and service URLs", () => {
+  const md = exported(
+    user("postgres://admin:s3cr3tPassw0rd@db.internal:5432/app"),
+    user("mongodb+srv://user:SuperSecret1@cluster.mongodb.net/db"),
+    user("redis://:emptyUserPass@cache.internal:6379/0"),
+  );
+  assert.doesNotMatch(md, /s3cr3tPassw0rd|SuperSecret1|emptyUserPass/);
+  assert.match(md, /postgres:\/\/admin:\[redacted\]@db\.internal/);
+  assert.match(md, /mongodb\+srv:\/\/user:\[redacted\]@cluster/);
+});
+
+test("redacts DB URL passwords containing @ or /", () => {
+  const atSign = exported(user("postgres://u:p@ss@host/db"));
+  assert.doesNotMatch(atSign, /p@ss/);
+  assert.match(atSign, /postgres:\/\/u:\[redacted\]@host\/db/);
+
+  const slash = exported(user("https://user:pa/ss@host/x"));
+  assert.doesNotMatch(slash, /pa\/ss/);
+  assert.match(slash, /https:\/\/user:\[redacted\]@host\/x/);
+});
+
+test("redacts SendGrid API keys", () => {
+  const md = exported(
+    user("SG.aBcDeFgHiJkLmNoPqRsTuV.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhI"),
+  );
+  assert.doesNotMatch(md, /aBcDeFgHiJkLmNoPqRsTuV|AbCdEfGhIjKlMnOpQrStUvWxYz/);
+  assert.match(md, /\[redacted\]/);
+});
+
+test("redacts secret access keys, session tokens and storage account keys", () => {
+  const md = exported(
+    user("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
+    user("AWS_SESSION_TOKEN=FAKEsessionToken0000"),
+    user(
+      "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=Zm9vYmFyYmF6MDAwMA==;EndpointSuffix=core.windows.net",
+    ),
+  );
+  assert.doesNotMatch(md, /wJalrXUtnFEMI|FAKEsessionToken0000|Zm9vYmFyYmF6MDAwMA/);
+  assert.match(md, /AWS_SECRET_ACCESS_KEY=\[redacted\]/);
+  assert.match(md, /AccountKey:?=\[redacted\]|AccountKey=\[redacted\]/);
+});
+
+test("redacts Hugging Face organization tokens", () => {
+  const md = exported(user("token hf_org_abcdefghijklmnopqrstuvwxyz here"));
+  assert.doesNotMatch(md, /hf_org_abcdefghijklmnop/);
+  assert.match(md, /token \[redacted\] here/);
+});
+
+test("redacts password, passphrase and PWD env assignments", () => {
+  const md = exported(
+    user("DB_PASSWORD=hunter2pass"),
+    user("PASSWORD=letmein-now"),
+    user("MYSQL_PWD=s3cretpw"),
+    user("SERVICE_PASSPHRASE=correcthorsebattery"),
+  );
+  assert.doesNotMatch(md, /hunter2pass|letmein-now|s3cretpw|correcthorsebattery/);
+  assert.match(md, /DB_PASSWORD=\[redacted\]/);
+  assert.match(md, /MYSQL_PWD=\[redacted\]/);
+});
+
+test("redacts ADO.NET Password/Pwd keys and lowercase env keys", () => {
+  const md = exported(
+    user("Server=tcp:db;Password=Pa55w0rd;User ID=sa"),
+    user("Data Source=x;Pwd=abc123;"),
+    user("db_password=lowercase-secret"),
+  );
+  assert.doesNotMatch(md, /Pa55w0rd|abc123|lowercase-secret/);
+  assert.match(md, /Password=\[redacted\]/i);
+  assert.match(md, /Pwd=\[redacted\]/i);
+  assert.match(md, /db_password=\[redacted\]/);
+});
+
+test("redacts Twilio, New Relic, Groq and xAI provider tokens", () => {
+  const joined = (...parts: string[]) => parts.join("");
+  const md = exported(
+    user(`twilio ${joined("SK", "0123456789abcdef", "0123456789abcdef")}`),
+    user(`acct ${joined("AC", "0987654321fedcba", "0987654321fedcba")}`),
+    user(`newrelic ${joined("NRAK", "-", "ABCDEFGHIJKLMNOPQRST1234")}`),
+    user(`groq ${joined("gsk", "_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+    user(`xai ${joined("xai", "-", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+  );
+  assert.doesNotMatch(md, /SK0123456789abcdef|AC0987654321fedcba|NRAK-|gsk_|xai-/);
+  assert.match(md, /twilio \[redacted\]/);
+});
+
+test("redacts Azure Service Bus keys and SAS signatures", () => {
+  const md = exported(
+    user("Endpoints=sb://acme.servicebus.windows.net/;SharedAccessKey=abc123def456hI=;"),
+    user("open https://acme.blob.core.windows.net/c?sv=2021&sig=abc%2Fdef%3D&x=1"),
+  );
+  assert.doesNotMatch(md, /abc123def456hI|abc%2Fdef%3D/);
+  assert.match(md, /SharedAccessKey=\[redacted\]/);
+  assert.match(md, /sig=\[redacted\]/);
+});
+
+test("redacts presigned URL signatures and session tokens", () => {
+  const md = exported(
+    user(
+      "GET https://bucket.s3.amazonaws.com/key?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abcdef1234567890&X-Amz-Security-Token=supersecret-token-value",
+    ),
+    user("signed https://storage.example/object?X-Goog-Signature=deadbeefdeadbeef"),
+  );
+  assert.doesNotMatch(md, /abcdef1234567890|supersecret-token-value|deadbeefdeadbeef/);
+  assert.match(md, /X-Amz-Signature=\[redacted\]/);
+  assert.match(md, /X-Amz-Security-Token=\[redacted\]/);
+  assert.match(md, /X-Goog-Signature=\[redacted\]/);
+});
+
+test("redacts Stripe webhook signing secrets", () => {
+  const secret = ["whsec", "0123456789abcdef0123456789abcdef"].join("_");
+  assert.doesNotMatch(exported(user(`signing ${secret}`)), /0123456789abcdef/);
+  assert.match(exported(user(`signing ${secret} here`)), /signing \[redacted\] here/);
+});
+
+test("leaves password and signal prose untouched", () => {
+  const text = "Bypass mode, a signal to me, and reset the password on maxi-shape.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts cookie and set-cookie header values", () => {
+  const md = exported(
+    user("Cookie: session=supersecretsession"),
+    user("Set-Cookie: sid=also-secret; HttpOnly; Secure"),
+  );
+  assert.doesNotMatch(md, /supersecretsession|also-secret/);
+  assert.match(md, /Cookie: \[redacted\]/);
+  assert.match(md, /Set-Cookie: \[redacted\]/);
+});
+
+test("redacts non-standard authorization schemes with credential-looking values", () => {
+  const md = exported(
+    user("Authorization: SSWS opaque-credential"),
+    user("Authorization: Hawk abc123"),
+  );
+  assert.doesNotMatch(md, /opaque-credential|abc123/);
+  assert.match(md, /Authorization: SSWS \[redacted\]/);
+  assert.match(md, /Authorization: Hawk \[redacted\]/);
+});
+
+test("keeps auth-scheme prose untouched after adding generic scheme support", () => {
+  const text: string =
+    "The X-Api-Key: header and Authorization: Basic authentication are both supported.";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts bare bearer credentials outside quoted contexts", () => {
+  const md = exported(user("send Bearer opaque-credential here"));
+  assert.doesNotMatch(md, /opaque-credential/);
+  assert.match(md, /send Bearer \[redacted\] here/);
+});
+
+test("redacts PGP private key blocks", () => {
+  const md = exported(
+    user(
+      "pem -----BEGIN PGP PRIVATE KEY BLOCK-----\nABC123DEF\nGHI789\n-----END PGP PRIVATE KEY BLOCK----- tail",
+    ),
+  );
+  assert.doesNotMatch(md, /ABC123DEF|GHI789/);
+  assert.match(md, /pem \[redacted\] tail/);
+});
+
+test("redacts OAuth session identifier query params", () => {
+  const md = exported(
+    user("https://auth.example/callback?sessionid=abc123&state=xyz&jsessionid=def456"),
+  );
+  assert.doesNotMatch(md, /sessionid=abc123|jsessionid=def456/);
+  assert.match(md, /sessionid=\[redacted\]/);
+});
+
+test("redacts credential-bearing custom headers", () => {
+  const md = exported(
+    user("X-Auth-Token: opaque-credential"),
+    user("X-MCP-Token: opaque-credential"),
+    user("Private-Token: opaque-credential"),
+    user("X-Hub-Signature-256: sha256=opaque-credential"),
+  );
+  assert.doesNotMatch(md, /opaque-credential|sha256=opaque/);
+  assert.match(md, /X-Auth-Token: \[redacted\]/);
+  assert.match(md, /Private-Token: \[redacted\]/);
+  assert.match(md, /X-Hub-Signature-256: \[redacted\]/);
+});
+
+test("keeps non-credential custom headers and API version headers untouched", () => {
+  const text = "X-Api-Version: 2024-01-01";
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("redacts known authorization schemes with opaque lowercase credentials", () => {
+  const md = exported(
+    user("Authorization: ApiKey opaquecredential"),
+    user("Authorization: AWS4-HMAC-SHA256 opaquecredential"),
+  );
+  assert.doesNotMatch(md, /opaquecredential/);
+  assert.match(md, /Authorization: ApiKey \[redacted\]/);
+  assert.match(md, /Authorization: AWS4-HMAC-SHA256 \[redacted\]/);
+});
+
+test("redacts Shopify, Sentry, RubyGems, DigitalOcean and GitLab runner tokens", () => {
+  const md = exported(
+    user(`shop ${join("shp", "at_", "0123456789abcdef0123456789abcdef")}`),
+    user(`sentry ${join("sntryu_", "0123456789abcdef0123456789abcdef")}`),
+    user(`gems ${join("rubygems_", "0123456789abcdef0123456789abcdef")}`),
+    user(`ocean ${join("dop_v1_", "0123456789abcdef".repeat(4))}`),
+    user(`runner ${join("gl", "rt-", "0123456789abcdefghij")}`),
+  );
+  assert.doesNotMatch(md, /shpat_|sntryu_|rubygems_|dop_v1_|glrt-/);
+});
+
+test("redacts Vault, Databricks, Doppler, Linear and Telegram bot tokens", () => {
+  const md = exported(
+    user(`vault ${join("hvs.", "CAESIJ0123456789abcdefABCDEF")}`),
+    user(`batch ${join("hvb.", "0123456789abcdefghijABCDEF")}`),
+    user(`dbx ${join("dapi", "0123456789abcdef0123456789abcdef")}`),
+    user(`doppler ${join("dp.pt.", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
+    user(`linear ${join("lin_api_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+    user(`telegram 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw1`),
+  );
+  assert.doesNotMatch(
+    md,
+    /hvs\.CAES|hvb\.0123|dapi012345|dp\.pt\.0123|lin_api_0123|123456789:AAHdq/,
+  );
+});
+
+test("keeps bearer, header-like and authentication prose untouched", () => {
+  for (const text of [
+    "Send the Bearer token.",
+    "Use Bearer token-based auth for v2.",
+    "X-Author: Bryan",
+    "X-Keyboard-Layout: us",
+    "Authentication: uses the OAuth2 flow",
+    "Authorization: see docs/auth.md.",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("keeps bold markup intact when redacting bold credential headers", () => {
+  const md = exported(user("**X-Auth-Token:** opaque-credential"));
+  assert.doesNotMatch(md, /opaque-credential/);
+  assert.match(md, /\*\*X-Auth-Token:\*\* \[redacted\]/);
+});
+
+test("redacts Perplexity, Supabase, Pinecone, Together, Notion and Apify tokens", () => {
+  const md = exported(
+    user(`perplexity ${join("pp", "lx-", "0123456789abcdef0123456789abcdef")}`),
+    user(`supabase ${join("s", "bp_", "0123456789abcdef0123456789abcdef")}`),
+    user(`supabase-secret ${join("sb_secret_", "0123456789abcdefghijklmnop")}`),
+    user(`supabase-oauth ${join("sbp_oauth_", "0123456789abcdefghij")}`),
+    user(
+      `pinecone ${join("pc", "sk_", "4x7aBc_", "8dEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWxYz")}`,
+    ),
+    user(`together ${join("tgp", "_v1_", "0123456789abcdef0123456789abcdef")}`),
+    user(`notion ${join("secret_", "0123456789abcdef0123456789abcdef0123456789abcdef")}`),
+    user(`notion-new ${join("ntn_", "0123456789abcdef0123456789abcdef0123456789")}`),
+    user(`apify ${join("apify", "_api_", "0123456789abcdefghijklmnopqrstuvwxyz")}`),
+  );
+  assert.doesNotMatch(
+    md,
+    /pplx-0123|sbp_0123|sb_secret_|sbp_oauth_|pcsk_4x7|tgp_v1_0123|secret_0123|ntn_0123|apify_api_0123/,
+  );
+});
+
+test("redacts Google OAuth, Cloudflare and Discord bot tokens", () => {
+  const md = exported(
+    user(`google ${join("ya", "29.", "a0AfH6Sabcdefghijklmnopqrstuvwxyz012345")}`),
+    user(
+      `cf ${join("v1.0-", "0123456789abcdef01234567", "-", "0123456789abcdef".repeat(9), "01")}`,
+    ),
+    user(`cf2 ${join("cf", "ut_", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
+    user(`cf3 ${join("cf", "at_", "0123456789abcdefghijklmnopqrstuvwxyzABCD")}`),
+    user(
+      `discord ${join("MTQ2NTAxMzg2MDMwMDc1NTExNg", ".GxYzAb.", "abcdefghijklmnopqrstuvwxyz1234")}`,
+    ),
+  );
+  assert.doesNotMatch(md, /ya29\.|v1\.0-0123|cfut_|cfat_|MTQ2NTAx/);
+});
+
+test("keeps short Google OAuth doc placeholders untouched", () => {
+  for (const text of [
+    "Google tokens start with ya29.a0 or ya29.xxx in docs.",
+    "e.g. ya29.example-token",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("keeps the sentence period after a redacted Google OAuth token", () => {
+  assert.match(
+    exported(user("see ya29.a0AfH6Sabcdefghijklmnopqrstuvwxyz012345.")),
+    /^## You\n\nsee \[redacted\]\.$/m,
+  );
+});
+
+test("leaves bare 40-character tokens alone without AWS context", () => {
+  const bare = join("wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY");
+  const text = `creds ${bare} here`;
+  assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+});
+
+test("keeps AWS secret assignments redacted", () => {
+  const bare = join("wJalrXUtnFEMI", "/K7MDENG/", "bPxRfiCYEXAMPLEKEY");
+  assert.doesNotMatch(exported(user(`AWS_SECRET_ACCESS_KEY=${bare}`)), /wJalrXUtnFEMI/);
+});
+
+test("keeps paths, HF model IDs, CamelCase identifiers and dotted chains intact", () => {
+  for (const text of [
+    "path /Users/bryan/Projects/LocalStudio/v2/App ok",
+    "open /srv/data/paperclip/studio/home/Agent1/x now",
+    "model NousResearch/Hermes3Llama31B8InstructFP8 loaded",
+    "fn handleOAuth2CallbackResponseValidationV1()",
+    "sessionToMarkdownExporter.format.normalizeTrajectoryMessages",
+    "pkg.sessionToMarkdownExporter.format.normalizeTrajectoryMessages.call",
+    "local_owner_controller_v1.status.active_inference_connections_total",
+    "local-studio-production-db.docker.internal-cluster-east-1-node01",
+    "commit d670460b4b4aece5915caf5c68d12f560a9fe3e4 landed",
+    "pkg.ModelContextProtocolServer.format.normalizeTrajectoryMessages",
+    "ModelContextProtocolServer.format.normalizeTrajectoryMessages",
+    "MainProductionDatabaseHost.docker.internal-cluster-east-1-node01",
+    "a.MTQ2NTAxMzg2MDMwMDc1NTExNg.GxYzAb.abcdefghijklmnopqrstuvwxyz1234",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
 });
