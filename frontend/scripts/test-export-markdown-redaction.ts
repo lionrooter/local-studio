@@ -516,13 +516,13 @@ test("redacts Google OAuth, Cloudflare and Discord bot tokens", () => {
   const md = exported(
     user(`google ${join("ya", "29.", "a0AfH6Sabcdefghijklmnopqrstuvwxyz012345")}`),
     user(
-      `cf ${join("v1.0", "_", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567a")}`,
+      `cf ${join("v1.0-", "0123456789abcdef01234567", "-", "0123456789abcdef".repeat(9), "01")}`,
     ),
     user(
       `discord ${join("MTQ2NTAxMzg2MDMwMDc1NTExNg", ".GxYzAb.", "abcdefghijklmnopqrstuvwxyz1234")}`,
     ),
   );
-  assert.doesNotMatch(md, /ya29\.|v1\.0_0123|MTQ2NTAx/);
+  assert.doesNotMatch(md, /ya29\.|v1\.0-0123|MTQ2NTAx/);
 });
 
 test("redacts standalone 40-character AWS secret access keys", () => {
@@ -530,4 +530,13 @@ test("redacts standalone 40-character AWS secret access keys", () => {
   const md = exported(user(`creds ${secret} here`));
   assert.doesNotMatch(md, /wJalrXUtnFEMI/);
   assert.match(md, /creds \[redacted\] here/);
+});
+
+test("keeps git SHAs and 40-character filesystem paths intact", () => {
+  for (const text of [
+    "commit 0d6b0e4cecffabf90b94b94af76b9a298fc20a62 landed",
+    "open /srv/data/paperclip/studio/home/Agent1/x now",
+  ]) {
+    assert.match(exported(user(text)), new RegExp(text.replace(/[/.]/g, "\\$&")));
+  }
 });
