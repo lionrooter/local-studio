@@ -1,12 +1,12 @@
 const REDACTED = "[redacted]";
-const TOKEN = String.raw`[^\s;,"']+`;
+const TOKEN = String.raw`[^\s;,"'&]+`;
 const HEADER_TOKEN = String.raw`[^\s;,"'\x60]+`;
 const CREDENTIAL = String.raw`(?=[^\s;,"'\x60]*[\d=+/A-Z])` + HEADER_TOKEN;
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
-const SECRET_ENV_KEY = String.raw`(?:API_KEY|[A-Za-z_][A-Za-z0-9_]*_API_KEY|[A-Za-z_][A-Za-z0-9_]*_TOKEN|[A-Za-z_][A-Za-z0-9_]*_SECRET)`;
+const SECRET_ENV_KEY = String.raw`(?:API_KEY|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
 const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_token|access_token|refresh_token|id_token|token|secret|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
-const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|(?:openai|anthropic)${SEP}api${SEP}key)`;
+const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
 const SECRET_FORM = String.raw`(?:api_key|(?:access|refresh|id)_token|client_secret|password)`;
 const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-token|hf-token|token|secret|client-secret|password)`;
 const caseless = (word: string): string =>
@@ -16,6 +16,7 @@ const AUTHORIZATION = caseless("authorization");
 const X_API_KEY = caseless("x-api-key");
 const HEADER_START = String.raw`(?:^|["'\x60])\s*`;
 const QUERY_VALUE = String.raw`[^&\s#"'\x60]*(?<![)\]>.,;:!?])`;
+const OPAQUE_CREDENTIAL = String.raw`(?=[A-Za-z0-9._~+/=-]*[\d_~+/=-])[A-Za-z0-9._~+/=-]{15,}[A-Za-z0-9_~+/=-]`;
 
 const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(Authorization:\s*Digest\s+)[^\r\n]+/gi, `$1${REDACTED}`],
@@ -33,7 +34,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [new RegExp(`(${HEADER_START}${X_API_KEY}:\\s*)` + HEADER_TOKEN, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?<![\w-])` + X_API_KEY + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
-  [new RegExp(String.raw`((?:^|[\s;{"'|&\x60]|export\s+)` + SECRET_ENV_KEY + String.raw`\s*=\s*)` + VALUE, "g"), `$1${REDACTED}`],
+  [new RegExp(String.raw`((?:^|[\s;{"'|\x60]|export\s+)` + SECRET_ENV_KEY + String.raw`\s*=\s*)` + VALUE, "gi"), `$1${REDACTED}`],
   [
     new RegExp(String.raw`((?<![\w-])["']?` + SECRET_FIELD + String.raw`["']?\s*:\s*)(["'])(?:\\.|(?!\2)[^\\])*\2`, "gi"),
     `$1$2${REDACTED}$2`,
@@ -41,14 +42,78 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`((?:^|\s)--` + SECRET_FLAG + String.raw`)(\s+|=)` + VALUE, "gi"), `$1$2${REDACTED}`],
   [new RegExp(String.raw`([?&]` + SECRET_QUERY + "=)" + QUERY_VALUE, "gi"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\s"'\x60])` + SECRET_FORM + "=)" + QUERY_VALUE, "g"), `$1${REDACTED}`],
-  [/(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{16,})/g, REDACTED],
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s]+)(@)/gi, `$1${REDACTED}$3`],
+  [/(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|hf_(?:[A-Za-z0-9]+_)*[A-Za-z0-9]{16,})/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9-])gl(?:pat|rt|soat)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:AKIA|ASIA|AIDA|AIPA|AROA|ANPA|ANVA|AGPA)[A-Z0-9]{16}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9-])xox[abposr]-[0-9A-Za-z-]{10,}/g, REDACTED],
+  [/(?<![A-Za-z0-9-])xapp-\d-[A-Za-z0-9-]+/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])pypi-[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])(?:SK|AC)[0-9a-fA-F]{32}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])NRAK-[A-Z0-9]{20,}(?![A-Za-z0-9])/gi, REDACTED],
+  [/(?<![A-Za-z0-9])gsk_[A-Za-z0-9]{20,}/g, REDACTED],
+  [/(?<![A-Za-z0-9])xai-[A-Za-z0-9]{20,}/g, REDACTED],
+  [/(?<![A-Za-z0-9])whsec_[A-Za-z0-9]{16,}/g, REDACTED],
+  [/(?<![A-Za-z0-9])shp(?:at|ca|pa|ss|ua)_[A-Za-z0-9]{16,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])sntry[su]_[A-Za-z0-9_-]{16,}/g, REDACTED],
+  [/(?<![A-Za-z0-9])rubygems_[A-Za-z0-9_-]{16,}/g, REDACTED],
+  [/(?<![A-Za-z0-9])do[op]_v1_[a-f0-9]{64}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])hv[sbr]\.[A-Za-z0-9._-]{20,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])dapi[0-9a-f]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])dp\.pt\.[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])lin_api_[A-Za-z0-9]{30,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])pplx-[A-Za-z0-9]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])sbp_[A-Za-z0-9]{32,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])sb_secret_[A-Za-z0-9_-]{22,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])sbp_oauth_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])pcsk_[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])tgp_v1_[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])ntn_[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g, REDACTED],
+  [
+    /(?<![A-Za-z0-9])secret_(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{40,}(?![A-Za-z0-9])/g,
+    REDACTED,
+  ],
+  [/(?<![A-Za-z0-9])ya29\.[A-Za-z0-9._-]{19,}[A-Za-z0-9_-](?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])v1\.0-[a-f0-9]{24}-[a-f0-9]{146}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])cf(?:ut|at)_[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [
+    /(?<![A-Za-z0-9_.-])[MNO][DTjz][A-Za-z0-9]{22,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}(?![A-Za-z0-9_-])(?!\.[A-Za-z0-9_-])/g,
+    REDACTED,
+  ],
+  [/(?<![A-Za-z0-9])apify_api_[A-Za-z0-9]{20,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
+  [
+    /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*|private-token)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+/gim,
+    `$1${REDACTED}`,
+  ],
+  [/^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]+/gim, `$1${REDACTED}`],
+  [
+    /(\bAuthorization\s*:\s*(?:ApiKey|SharedKey|SharedAccessSignature|AWS4-HMAC-SHA256|SSWS|Hawk)\s+)[A-Za-z0-9._~+/-]+/gi,
+    `$1${REDACTED}`,
+  ],
+  [
+    new RegExp(String.raw`(\bAuthorization\s*:\s*[A-Za-z][A-Za-z0-9._-]*[ \t]+)` + OPAQUE_CREDENTIAL, "gi"),
+    `$1${REDACTED}`,
+  ],
+  [new RegExp(String.raw`(\b[Bb]earer\s+)` + OPAQUE_CREDENTIAL, "g"), `$1${REDACTED}`],
 ];
+
+const PEM_BLOCK =
+  /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g;
 
 export const redactSecretLine = (line: string): string =>
   SECRET_RULES.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), line);
 
 export const redactSecrets = (content: string): string =>
   content
+    .replace(PEM_BLOCK, REDACTED)
     .split(/(\r?\n)/)
     .map((part, index) => (index % 2 === 0 ? redactSecretLine(part) : part))
     .join("");
