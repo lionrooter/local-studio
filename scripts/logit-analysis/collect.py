@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -128,7 +129,7 @@ def public_base_url(base: str) -> str:
     text = (base or "").strip()
     if not text:
         return ""
-    had_scheme = "://" in text
+    had_scheme = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", text) is not None
     if not had_scheme:
         text = "//" + text
     try:

@@ -814,3 +814,49 @@ test("does not double-redact already redacted assignments and query values", () 
     assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
   }
 });
+test("redacts unquoted secret values with punctuation, comments and odd prefixes", () => {
+  for (const text of [
+    "password: hunter2.",
+    "client_secret: abc123.defGHI",
+    "password: hunter2 # must rotate",
+    "password: reset-hunter2",
+    "db_password: see-hunter2",
+    "password: hunter2,",
+    "password: P(ssw0rd",
+  ]) {
+    assert.doesNotMatch(exported(user(text)), /hunter2|abc123|defGHI|ssw0rd/);
+  }
+});
+
+test("redacts secret setter calls beyond headers and keeps prose and config untouched", () => {
+  const md = exported(
+    user(`form.append("password", "s3cret")`),
+    user(`params.set("api_key", "s3cret")`),
+    user(`localStorage.setItem("token", "s3cret")`),
+  );
+  assert.doesNotMatch(md, /s3cret/);
+  for (const text of [
+    "SORT_KEY: created_at",
+    "PRIMARY_KEY: id",
+    "MAX_TOKEN: 4096",
+    "token: 1024",
+    "const body = { password: userInput }",
+    "token: await getToken()",
+    "The token: field is documented",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("redacts quoted, attached, path and non-flag curl continuation credentials", () => {
+  const md = exported(
+    user("curl -u 'admin:pa;ss' https://x"),
+    user("curl -u admin:pa|ss"),
+    user("/usr/bin/curl -u admin:pw"),
+    user("curl.exe -u admin:pw"),
+    user("curl -sS \\\n  https://x -u admin:pw"),
+  );
+  assert.doesNotMatch(md, /pa;ss|pa\|ss|admin:pw/);
+  assert.match(md, /\/usr\/bin\/curl -u \[redacted\]/);
+  assert.match(md, /curl\.exe -u \[redacted\]/);
+});

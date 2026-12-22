@@ -197,6 +197,39 @@ describe("redactLogLine", () => {
     }
   });
 
+  test("redacts review regressions for unquoted values, setter calls and curl forms", () => {
+    for (const [text, secret] of [
+      ["password: hunter2.", "hunter2"],
+      ["client_secret: abc123.defGHI", "abc123"],
+      ["password: hunter2 # must rotate", "hunter2"],
+      ["password: reset-hunter2", "reset-hunter2"],
+      ["db_password: see-hunter2", "see-hunter2"],
+      ["password: hunter2,", "hunter2"],
+      ["password: P(ssw0rd", "ssw0rd"],
+      [`form.append("password", "s3cret")`, "s3cret"],
+      [`params.set("api_key", "s3cret")`, "s3cret"],
+      [`localStorage.setItem("token", "s3cret")`, "s3cret"],
+      ["curl -u 'admin:pa;ss' https://x", "pa;ss"],
+      ["curl -u admin:pa|ss", "pa|ss"],
+      ["/usr/bin/curl -u admin:pw", "admin:pw"],
+      ["curl.exe -u admin:pw", "admin:pw"],
+    ] as const) {
+      expect(redactLogLine(text)).not.toContain(secret);
+      expect(redactLogLine(text)).toContain("[redacted]");
+    }
+    for (const text of [
+      "SORT_KEY: created_at",
+      "PRIMARY_KEY: id",
+      "MAX_TOKEN: 4096",
+      "token: 1024",
+      "const body = { password: userInput }",
+      "token: await getToken()",
+      "The token: field is documented",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";
@@ -232,6 +265,9 @@ describe("redactLogContent", () => {
   test("redacts credentials on curl continuation lines", () => {
     expect(redactLogContent("curl https://x \\\n  -u user:pass\n")).toBe(
       "curl https://x \\\n  -u [redacted]\n",
+    );
+    expect(redactLogContent("curl -sS \\\n  https://x -u admin:pw\n")).toBe(
+      "curl -sS \\\n  https://x -u [redacted]\n",
     );
   });
 });

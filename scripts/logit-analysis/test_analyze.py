@@ -22,6 +22,10 @@ class PublicBaseUrlTests(unittest.TestCase):
 
     def test_handles_scheme_less_userinfo(self):
         self.assertEqual(collect.public_base_url("user:pw@host:8000/v1"), "host:8000/v1")
+        self.assertEqual(
+            collect.public_base_url("user:pw@host/v1?r=http://x"),
+            "host/v1",
+        )
 
     def test_keeps_ipv6_host(self):
         self.assertEqual(
@@ -51,6 +55,17 @@ class LoadRecordsTests(unittest.TestCase):
             self.assertEqual(len(records), 1)
             self.assertEqual(skipped, 4)
             self.assertEqual(manifests[path], [])
+
+
+    def test_invalid_utf8_line_is_counted_as_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            with open(path, "wb") as f:
+                f.write(b'{"kind": "completion"}\n')
+                f.write(b"\xff\xfe broken\n")
+            records, skipped, _ = analyze.load_records([path])
+            self.assertEqual(len(records), 1)
+            self.assertEqual(skipped, 1)
 
 
 class ManifestIssuesTests(unittest.TestCase):
@@ -84,6 +99,29 @@ class ManifestIssuesTests(unittest.TestCase):
         self.assertTrue(any("mismatch across files" in issue for issue in bad))
         no_hash = analyze.manifest_issues({"a.jsonl": [self._manifest()], "b.jsonl": []})
         self.assertEqual(no_hash, ["manifest missing for b.jsonl"])
+
+    def test_wrong_types_and_missing_latency_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            out = os.path.join(d, "report.html")
+            lines = [
+                json.dumps({"kind": "manifest", "schema_version": 1, "probe_set_sha256": "x"}),
+                json.dumps({"kind": 5}),
+                json.dumps({"kind": None}),
+                json.dumps({"kind": "completion", "probe": "p", "latency_ms": "x", "response": [1]}),
+                json.dumps({"kind": "completion", "probe": "p2", "response": {"choices": [{"text": "hi", "logprobs": {"tokens": ["a"], "token_logprobs": [None], "top_logprobs": [{"logprob": "bad"}]}}]}}),
+                json.dumps({"kind": "chat", "probe": "c", "response": {"choices": [{"message": {"content": ["x"]}, "logprobs": {"content": [{"token": "a", "logprob": None, "top_logprobs": [1]}]}}]}}),
+                json.dumps({"kind": "health_vllm", "status": [1], "latency_ms": "x"}),
+            ]
+            with open(path, "w") as f:
+                f.write("\n".join(lines) + "\n")
+            result = subprocess.run(
+                [sys.executable, os.path.join(HERE, "analyze.py"), path, "-o", out],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(os.path.exists(out))
 
     def test_reports_no_manifest_at_all(self):
         self.assertEqual(analyze.manifest_issues({"a.jsonl": []}), ["no manifest record found"])

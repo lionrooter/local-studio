@@ -31,7 +31,14 @@ from collect import MANIFEST_SCHEMA_VERSION, probe_set_sha256, public_base_url
 # ---------------------------------------------------------------------------
 # Math helpers (top-k logprobs -> probabilities)
 # ---------------------------------------------------------------------------
+def as_number(value) -> float | int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    return None
+
+
 def exp(lp: float | None) -> float:
+    lp = as_number(lp)
     if lp is None:
         return 0.0
     try:
@@ -42,9 +49,13 @@ def exp(lp: float | None) -> float:
 
 def topk_stats(top_logprobs: list[dict] | None) -> dict:
     """top_logprobs: list of {token, logprob[, bytes]} sorted by prob desc."""
-    if not top_logprobs:
+    if not isinstance(top_logprobs, list) or not top_logprobs:
         return {}
-    lps = [t["logprob"] for t in top_logprobs if t.get("logprob") is not None]
+    lps = [
+        lp
+        for t in top_logprobs
+        if isinstance(t, dict) and (lp := as_number(t.get("logprob"))) is not None
+    ]
     if not lps:
         return {}
     probs = [exp(x) for x in lps]
@@ -58,12 +69,13 @@ def topk_stats(top_logprobs: list[dict] | None) -> dict:
     H_norm = H / math.log(k) if k > 1 else 0.0
     def mass(n):
         return sum(probs[:n]) / Z if Z else 0.0
+    first = top_logprobs[0] if isinstance(top_logprobs[0], dict) else {}
     return {
         "top1_prob": probs[0],
-        "top1_token": top_logprobs[0].get("token"),
+        "top1_token": first.get("token"),
         "top5_mass": mass(5),
         "top10_mass": mass(10),
-        "top20_mass": mass(1) if False else mass(min(20, k)),
+        "top20_mass": mass(min(20, k)),
         "entropy_nats": H,
         "entropy_norm": H_norm,
         "k": k,
@@ -71,10 +83,10 @@ def topk_stats(top_logprobs: list[dict] | None) -> dict:
 
 
 def chosen_rank(chosen_token: str | None, top_logprobs: list[dict] | None) -> int | None:
-    if not chosen_token or not top_logprobs:
+    if not isinstance(chosen_token, str) or not isinstance(top_logprobs, list):
         return None
     for i, t in enumerate(top_logprobs):
-        if t.get("token") == chosen_token:
+        if isinstance(t, dict) and t.get("token") == chosen_token:
             return i + 1
     return None  # chosen not in top-k (rare; means it was outside top-20)
 
@@ -84,21 +96,27 @@ def chosen_rank(chosen_token: str | None, top_logprobs: list[dict] | None) -> in
 # ---------------------------------------------------------------------------
 def completion_tokens(rec: dict) -> list[dict]:
     """Return list of {pos, token, chosen_lp, top} for the COMPLETION tokens only."""
-    resp = rec.get("response") or {}
-    choices = resp.get("choices") or []
-    if not choices:
+    resp = rec.get("response")
+    if not isinstance(resp, dict):
+        return []
+    choices = resp.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         return []
     ch = choices[0]
-    lp = ch.get("logprobs") or {}
-    tokens = lp.get("tokens") or []
-    tlp = lp.get("token_logprobs") or []
-    tops = lp.get("top_logprobs") or []
-    if not tokens:
+    lp = ch.get("logprobs")
+    if not isinstance(lp, dict):
         return []
+    tokens = lp.get("tokens")
+    tlp = lp.get("token_logprobs")
+    tops = lp.get("top_logprobs")
+    if not isinstance(tokens, list) or not tokens or not isinstance(tlp, list):
+        return []
+    if not isinstance(tops, list):
+        tops = []
     # split prompt vs completion using usage.prompt_tokens when available
-    usage = resp.get("usage") or {}
-    ptok = usage.get("prompt_tokens")
-    start = ptok if isinstance(ptok, int) else 0
+    usage = resp.get("usage")
+    ptok = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+    start = ptok if isinstance(ptok, int) and not isinstance(ptok, bool) and ptok >= 0 else 0
     # vLLM sets the first prompt token's logprob to None; with echo, index 0 is
     # the first prompt token. If usage is missing, fall back to "all tokens".
     rows = []
@@ -115,14 +133,22 @@ def completion_tokens(rec: dict) -> list[dict]:
 
 
 def chat_tokens(rec: dict) -> list[dict]:
-    resp = rec.get("response") or {}
-    choices = resp.get("choices") or []
-    if not choices:
+    resp = rec.get("response")
+    if not isinstance(resp, dict):
         return []
-    lp = choices[0].get("logprobs") or {}
-    content = lp.get("content") or []
+    choices = resp.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return []
+    lp = choices[0].get("logprobs")
+    if not isinstance(lp, dict):
+        return []
+    content = lp.get("content")
+    if not isinstance(content, list):
+        return []
     rows = []
     for i, c in enumerate(content):
+        if not isinstance(c, dict):
+            continue
         rows.append({
             "pos": i,
             "token": c.get("token"),
@@ -134,10 +160,11 @@ def chat_tokens(rec: dict) -> list[dict]:
 
 def token_row_stats(row: dict) -> dict:
     s = topk_stats(row.get("top"))
+    chosen_lp = as_number(row.get("chosen_lp"))
     s["token"] = row.get("token")
-    s["chosen_lp"] = row.get("chosen_lp")
-    s["chosen_prob"] = exp(row.get("chosen_lp"))
-    s["surprise"] = -row["chosen_lp"] if row.get("chosen_lp") is not None else None
+    s["chosen_lp"] = chosen_lp
+    s["chosen_prob"] = exp(chosen_lp)
+    s["surprise"] = -chosen_lp if chosen_lp is not None else None
     s["chosen_rank"] = chosen_rank(row.get("token"), row.get("top"))
     return s
 
@@ -160,8 +187,8 @@ def aggregate_sweep(records: list[dict]) -> dict:
             "id": r.get("probe"),
             "kind": r["kind"],
             "status": r.get("status"),
-            "latency_ms": r.get("latency_ms"),
-            "temperature": r.get("temperature"),
+            "latency_ms": as_number(r.get("latency_ms")),
+            "temperature": as_number(r.get("temperature")),
             "n_tokens": n,
             "first_token": stats[0] if stats else None,
             "mean_entropy_norm": statistics.mean([s["entropy_norm"] for s in valid]) if valid else None,
@@ -173,16 +200,18 @@ def aggregate_sweep(records: list[dict]) -> dict:
         }
         # generated text (best-effort)
         try:
+            choice = r["response"]["choices"][0]
             if is_chat:
-                probe["text"] = r["response"]["choices"][0]["message"].get("content", "")
-                probe["finish_reason"] = r["response"]["choices"][0].get("finish_reason")
+                content = choice["message"].get("content", "")
+                probe["text"] = content if isinstance(content, str) else None
+                probe["finish_reason"] = choice.get("finish_reason")
             else:
-                full = r["response"]["choices"][0].get("text", "")
-                # strip prompt prefix if we know prompt token split
-                probe["text"] = full
-                probe["finish_reason"] = r["response"]["choices"][0].get("finish_reason")
+                full = choice.get("text", "")
+                probe["text"] = full if isinstance(full, str) else None
+                probe["finish_reason"] = choice.get("finish_reason")
         except Exception:
             probe["text"] = None
+            probe["finish_reason"] = None
         probes.append(probe)
 
     return {"probes": probes, "n_completion": len(completions), "n_chat": len(chats)}
@@ -192,8 +221,8 @@ def stability_analysis(records: list[dict]) -> list[dict]:
     """Group stability probes (id contains '#stability') by base id."""
     groups = defaultdict(list)
     for r in records:
-        pid = r.get("probe", "")
-        if "#stability" in pid:
+        pid = r.get("probe")
+        if isinstance(pid, str) and "#stability" in pid:
             base = pid.split("#")[0]
             groups[base].append(r)
     out = []
@@ -202,7 +231,8 @@ def stability_analysis(records: list[dict]) -> list[dict]:
         first_top1 = []
         for r in runs:
             try:
-                texts.append(r["response"]["choices"][0].get("text", ""))
+                text = r["response"]["choices"][0].get("text", "")
+                texts.append(text if isinstance(text, str) else "")
             except Exception:
                 texts.append("")
             rows = completion_tokens(r)
@@ -223,11 +253,18 @@ def stability_analysis(records: list[dict]) -> list[dict]:
 def monitor_summary(records: list[dict]) -> dict:
     by_kind = defaultdict(list)
     for r in records:
-        by_kind[r["kind"]].append(r)
+        kind = r.get("kind")
+        if isinstance(kind, str):
+            by_kind[kind].append(r)
     out = {}
     for kind, rs in by_kind.items():
-        lats = [x["latency_ms"] for x in rs if x.get("latency_ms") is not None]
-        statuses = Counter(x.get("status") for x in rs)
+        lats = [lat for x in rs if (lat := as_number(x.get("latency_ms"))) is not None]
+        statuses = Counter(
+            x.get("status")
+            if isinstance(x.get("status"), (str, int, float, bool, type(None)))
+            else str(x.get("status"))
+            for x in rs
+        )
         out[kind] = {
             "n": len(rs),
             "status_counts": dict(statuses),
@@ -465,10 +502,15 @@ def monitor_section(mon: dict) -> str:
 
 def build_html(agg: dict, stab: list, mon: dict, meta: dict) -> str:
     probes = agg["probes"]
-    ok = sum(1 for p in probes if p["status"] == 200)
-    mean_lat = statistics.mean([p["latency_ms"] for p in probes if p["latency_ms"] is not None]) if probes else 0
-    entropy_values = [p["mean_entropy_norm"] for p in probes if p["mean_entropy_norm"] is not None]
-    top1_values = [p["mean_top1_prob"] for p in probes if p["mean_top1_prob"] is not None]
+    ok = sum(1 for p in probes if p.get("status") == 200)
+    lat_values = [lat for p in probes if (lat := as_number(p.get("latency_ms"))) is not None]
+    mean_lat = statistics.mean(lat_values) if lat_values else 0
+    entropy_values = [
+        val for p in probes if (val := as_number(p.get("mean_entropy_norm"))) is not None
+    ]
+    top1_values = [
+        val for p in probes if (val := as_number(p.get("mean_top1_prob"))) is not None
+    ]
     mean_H = statistics.mean(entropy_values) if entropy_values else 0
     mean_top1 = statistics.mean(top1_values) if top1_values else 0
     return (
@@ -559,9 +601,13 @@ def load_records(paths: list[str]) -> tuple[list[dict], int, dict[str, list[dict
     manifests_by_path: dict[str, list[dict]] = {}
     for p in paths:
         file_manifests = []
-        with open(p) as f:
-            for line in f:
-                line = line.strip()
+        with open(p, "rb") as f:
+            for raw_line in f:
+                try:
+                    line = raw_line.decode("utf-8").strip()
+                except UnicodeDecodeError:
+                    skipped += 1
+                    continue
                 if not line:
                     continue
                 try:
@@ -634,7 +680,11 @@ def main() -> int:
     for issue in issues:
         print(f"warning: {issue}")
     sweep_recs = [r for r in records if r.get("kind") in ("completion", "chat")]
-    monitor_recs = [r for r in records if r.get("kind", "").startswith("health") or r.get("kind") in ("models", "ping_completion")]
+    monitor_recs = []
+    for r in records:
+        kind = r.get("kind")
+        if isinstance(kind, str) and (kind.startswith("health") or kind in ("models", "ping_completion")):
+            monitor_recs.append(r)
     agg = aggregate_sweep(sweep_recs)
     stab = stability_analysis(sweep_recs)
     mon = monitor_summary(monitor_recs)
@@ -653,7 +703,7 @@ def main() -> int:
 
     # concise stdout summary
     probes = agg["probes"]
-    ok = sum(1 for p in probes if p["status"] == 200)
+    ok = sum(1 for p in probes if p.get("status") == 200)
     print(f"\n=== GLM-5.2 logprob summary ({ok}/{len(probes)} probes ok) ===")
     print(f"{'probe':28} {'lat':>6} {'tok':>4} {'H_norm':>7} {'p_top1':>7} {'surp':>6} {'top5':>6}  finish")
     for p in probes:
