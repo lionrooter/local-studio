@@ -277,6 +277,25 @@ describe("redactLogLine", () => {
     );
   });
 
+  test("keeps code, type and prose bare Authorization values untouched", () => {
+    for (const text of [
+      "fetch(url, {headers: {Authorization: mySecretVar}})",
+      "const headers = {Authorization: authHeader};",
+      "  Authorization: getAuthHeader(),",
+      "  authorization: req.headers.authorization,",
+      "  authorization: string;",
+      "Authorization: Bearer",
+      "Authorization: Basic",
+      "Authorization: None",
+      "Authorization: required",
+      "## Authorization: overview",
+      "401 Unauthorized. Authorization: missing",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+    expect(redactLogLine("Authorization: hunterTwoSecret")).toBe("Authorization: [redacted]");
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";

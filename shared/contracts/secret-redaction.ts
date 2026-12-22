@@ -131,14 +131,6 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     ),
     `$1${REDACTED}`,
   ],
-  [new RegExp(`(${HEADER_START}${AUTHORIZATION}:\\s*)` + HEADER_START_VALUE, "g"), `$1${REDACTED}`],
-  [
-    new RegExp(
-      String.raw`((?<![\w-])` + AUTHORIZATION + String.raw`:\s*)` + HEADER_TOKEN + String.raw`(?=\s*(?:$|["'\x60;,#]))`,
-      "g",
-    ),
-    `$1${REDACTED}`,
-  ],
   [
     new RegExp(
       String.raw`((?:^|[\s;{"'|\x60\[]|\$env:|export\s+)(?:` +
@@ -454,14 +446,41 @@ const redactSecretSetterPairs = (line: string): string => {
   );
 };
 
+const BARE_HEADER_TOKEN = String.raw`[^\s;,"'\x60()\]}]+`;
+const BARE_AUTH_SCHEME =
+  /^(?:bearer|basic|token|bot|digest|negotiate|ntlm|none|required|apikey|sharedkey|sharedaccesssignature|aws4-hmac-sha256|ssws|hawk)$/i;
+const BARE_AUTHORIZATION_RULE = new RegExp(
+  String.raw`((?<![\w-])` +
+    AUTHORIZATION +
+    String.raw`\s*:\s*)(` +
+    BARE_HEADER_TOKEN +
+    String.raw`)(?=\s*(?:$|["'\x60;,#)}\]]))`,
+  "g",
+);
+const redactBareAuthorization = (line: string): string =>
+  line.replace(
+    BARE_AUTHORIZATION_RULE,
+    (match, prefix: string, value: string, offset: number, whole: string) => {
+      if (BARE_AUTH_SCHEME.test(value)) return match;
+      const before = whole.slice(0, offset).trimEnd();
+      const isHeading = /^[ \t]*#{1,6}[ \t]/.test(whole);
+      const isLowerWord = /^[a-z]+$/.test(value);
+      if (isLowerWord && (isHeading || /[.!?]$/.test(before) || /^[A-Za-z][A-Za-z ,.'-]*:?$/.test(before)))
+        return match;
+      if (!shouldRedactYamlValue(value, "authorization", whole, true)) return match;
+      return `${prefix}${REDACTED}`;
+    },
+  );
+
 const redactLine = (line: string, continuedCurl: boolean): string => {
   const curled = redactCurlCredentials(line, continuedCurl);
   const paired = redactSecretSetterPairs(curled);
   const start = redactLineStartSecret(paired);
   const assigned = start.matched ? start.line : redactMidLineSecret(start.line);
+  const authorized = redactBareAuthorization(assigned);
   return SECRET_RULES.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    assigned,
+    authorized,
   );
 };
 

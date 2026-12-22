@@ -1075,6 +1075,23 @@ test("closes round 6 proxy scheme, prose tail and continuation gaps", () => {
   assert.match(md, /-u \\\n\[redacted\]/);
 });
 
+test("keeps code, type and prose bare Authorization values untouched", () => {
+  for (const text of [
+    "fetch(url, {headers: {Authorization: mySecretVar}})",
+    "const headers = {Authorization: authHeader};",
+    "Authorization: Bearer",
+    "Authorization: Basic",
+    "Authorization: None",
+    "Authorization: required",
+    "## Authorization: overview",
+    "401 Unauthorized. Authorization: missing",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+  const redacted = exported(user("Authorization: hunterTwoSecret"));
+  assert.match(redacted, /Authorization: \[redacted\]/);
+});
+
 test("stays linear with many quoted pairs on long single lines", () => {
   const pairs = Array.from({ length: 2000 }, (_, i) => `('token','v${i}')`).join(" ");
   const inputs = [
