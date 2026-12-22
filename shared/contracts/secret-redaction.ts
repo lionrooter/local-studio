@@ -4,8 +4,9 @@ const HEADER_TOKEN = String.raw`[^\s;,"'\x60]+`;
 const CREDENTIAL = String.raw`(?=[^\s;,"'\x60]*[\d=+/A-Z])` + HEADER_TOKEN;
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
-const SECRET_ENV_KEY = String.raw`(?:API_KEY|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
-const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_token|access_token|refresh_token|id_token|token|secret|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
+const SECRET_ENV_KEY = String.raw`(?:API_KEY|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_KEY_BASE|_SECRET_BASE|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
+const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|auth_token|access_token|refresh_token|id_token|token|secret|secret_key|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
+const SECRET_ASSIGN_FIELD = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*(?:_PASSWORD|_SECRET|_TOKEN|_KEY|_API_KEY)|password|passwd|secret|secret_key|api[_-]?key|token|client_secret|hf_token|openai_api_key|anthropic_api_key)`;
 const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
 const SECRET_FORM = String.raw`(?:api[_-]key|(?:access|refresh|id)_token|client_secret|password)`;
 const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-token|hf-token|token|secret|client-secret|password)`;
@@ -45,6 +46,15 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     new RegExp(String.raw`((?<![\w-])["']?` + SECRET_FIELD + String.raw`["']?\s*:\s*)(["'])(?:\\.|(?!\2)[^\\])*\2`, "gi"),
     `$1$2${REDACTED}$2`,
   ],
+  [
+    new RegExp(String.raw`(^[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*(?:_password|_secret_key|_secret)|password|passwd|secret|secret_key|client_secret|api[_-]?key)\s*:\s*)([^\s"'\x60,;]+)`, "gim"),
+    `$1${REDACTED}`,
+  ],
+  [
+    new RegExp(String.raw`((?:^|[\s"'\x60])` + SECRET_ASSIGN_FIELD + String.raw`\s*:\s*)(?=[^\s"'\x60,;]*[\d_+/=-])([^\s"'\x60,;]+)`, "gi"),
+    `$1${REDACTED}`,
+  ],
+  [new RegExp(String.raw`((?:^|[\s"'\x60])(?:--user|-u)(?:\s+|=))[^\s"'\x60:]+:[^\s"'\x60]+`, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|\s)--` + SECRET_FLAG + String.raw`)(\s+|=)` + VALUE, "gi"), `$1$2${REDACTED}`],
   [new RegExp(String.raw`([?&]` + SECRET_QUERY + "=)" + QUERY_VALUE, "gi"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?:^|[\s"'\x60])` + SECRET_FORM + "=)" + QUERY_VALUE, "g"), `$1${REDACTED}`],

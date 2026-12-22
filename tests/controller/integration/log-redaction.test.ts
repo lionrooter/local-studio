@@ -122,6 +122,18 @@ describe("redactLogLine", () => {
     );
   });
 
+  test("redacts curl user flags, *_KEY_BASE env keys and unquoted secret assignments", () => {
+    expect(redactLogLine("curl -u user:pass https://x")).toBe("curl -u [redacted] https://x");
+    expect(redactLogLine("curl --user user:pass https://x")).toBe(
+      "curl --user [redacted] https://x",
+    );
+    expect(redactLogLine("SECRET_KEY_BASE=abcdef123456")).toBe(
+      "SECRET_KEY_BASE=[redacted]",
+    );
+    expect(redactLogLine("password: hunter2")).toBe("password: [redacted]");
+    expect(redactLogLine("secret_key: abcdef123")).toBe("secret_key: [redacted]");
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";

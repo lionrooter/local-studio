@@ -583,6 +583,40 @@ test("keeps AWS secret assignments redacted", () => {
   assert.doesNotMatch(exported(user(`AWS_SECRET_ACCESS_KEY=${bare}`)), /wJalrXUtnFEMI/);
 });
 
+test("redacts curl -u/--user credentials", () => {
+  const md = exported(
+    user("curl -u user:pass https://x"),
+    user("curl --user user:pass https://x"),
+    user("curl --user=user:pass https://x"),
+  );
+  assert.doesNotMatch(md, /user:pass/);
+  assert.match(md, /curl -u \[redacted\] https:\/\/x/);
+  assert.match(md, /curl --user \[redacted\] https:\/\/x/);
+});
+
+test("redacts *_KEY_BASE and *_SECRET_BASE env assignments", () => {
+  const md = exported(user("SECRET_KEY_BASE=abcdef123456"), user("RAILS_SECRET_BASE=zyxwvu987654"));
+  assert.doesNotMatch(md, /abcdef123456|zyxwvu987654/);
+  assert.match(md, /SECRET_KEY_BASE=\[redacted\]/);
+});
+
+test("redacts unquoted YAML/prose secret assignments", () => {
+  const md = exported(
+    user("password: hunter2"),
+    user("secret_key: abcdef123"),
+    user("db_password: letmein"),
+  );
+  assert.doesNotMatch(md, /hunter2|abcdef123|letmein/);
+  assert.match(md, /password: \[redacted\]/);
+  assert.match(md, /secret_key: \[redacted\]/);
+});
+
+test("leaves unquoted prose assignments untouched", () => {
+  for (const text of ["token: see docs", "Authorization: see docs/auth.md."]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
 test("keeps paths, HF model IDs, CamelCase identifiers and dotted chains intact", () => {
   for (const text of [
     "path /Users/bryan/Projects/LocalStudio/v2/App ok",
