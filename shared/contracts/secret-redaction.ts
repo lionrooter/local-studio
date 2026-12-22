@@ -224,7 +224,7 @@ const redactCurlCredentials = (line: string, continuedCurl: boolean): string => 
     .join("");
 };
 
-export const redactSecretLine = (line: string, continuedCurl = false): string => {
+const redactLine = (line: string, continuedCurl: boolean): string => {
   const curled = redactCurlCredentials(line, continuedCurl);
   const start = redactLineStartSecret(curled);
   const assigned = start.matched ? start.line : redactMidLineSecret(start.line);
@@ -234,6 +234,8 @@ export const redactSecretLine = (line: string, continuedCurl = false): string =>
   );
 };
 
+export const redactSecretLine = (line: string): string => redactLine(line, false);
+
 export const redactSecrets = (content: string): string => {
   let continuedCurl = false;
   return content
@@ -241,7 +243,7 @@ export const redactSecrets = (content: string): string => {
     .split(/(\r?\n)/)
     .map((part, index) => {
       if (index % 2 === 1) return part;
-      const redacted = redactSecretLine(part, continuedCurl);
+      const redacted = redactLine(part, continuedCurl);
       const continues = /\\\s*$/.test(part);
       const hasCommand = CURL_COMMAND.test(part) || WGET_COMMAND.test(part);
       continuedCurl = continues && (continuedCurl || hasCommand);
