@@ -860,3 +860,61 @@ test("redacts quoted, attached, path and non-flag curl continuation credentials"
   assert.match(md, /\/usr\/bin\/curl -u \[redacted\]/);
   assert.match(md, /curl\.exe -u \[redacted\]/);
 });
+
+test("redacts header pair calls and secret values that skip rules previously exempted", () => {
+  const md = exported(
+    user(`xhr.setRequestHeader("X-API-Key", "lowercaseonly")`),
+    user(`res.setHeader("Authorization", "lowercaseonly")`),
+    user(`req.header("x-api-key", "lowercaseonly")`),
+    user(`["x-api-key", "lowercaseonly"]`),
+    user(`new Headers([["authorization", "lowercaseonly"]])`),
+    user("api_key: 12345678901234567890"),
+    user("access_token: 9876543210"),
+    user("SECRET_KEY: 123456"),
+    user("api_key: my_secret_password"),
+    user("secret_key: correct_horse_battery"),
+    user("token: correct_horse"),
+    user("API_KEY: abc"),
+    user("AUTH_TOKEN: xyz"),
+    user("use password: hunterTwo to log in"),
+  );
+  assert.doesNotMatch(
+    md,
+    /lowercaseonly|12345678901234567890|9876543210|my_secret_password|correct_horse|hunterTwo/,
+  );
+});
+
+test("redacts secrets followed by prose comments or prose tails", () => {
+  const md = exported(
+    user("db_password: hunter2 # value is documented in wiki"),
+    user("login with password: hunter2 which identifies you"),
+    user("password: hunter2 # this is required"),
+    user("password: hunter2 # is optional"),
+    user("password: must-have-1234"),
+    user("password: required!X9"),
+    user("password: click-clack99"),
+    user("password: header-9xQ"),
+    user("password: hunter(2)"),
+    user("password: Summer(2024)"),
+  );
+  assert.doesNotMatch(
+    md,
+    /hunter2|must-have-1234|required!X9|click-clack99|header-9xQ|hunter\(2\)|Summer\(2024\)/,
+  );
+});
+
+test("keeps UI labels, property access and curl continuation commands untouched", () => {
+  for (const text of [
+    `i18n.add("password", "Password")`,
+    `translations.set("token", "Token")`,
+    `labels.put("secret", "Secret")`,
+    "password: form.password,",
+    "token: obj.value",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+  const md = exported(user("C:\\Windows\\System32\\curl.exe -u admin:hunter2"));
+  assert.doesNotMatch(md, /admin:hunter2/);
+  const cont = exported(user("curl https://x \\\n  echo -u a:b"));
+  assert.match(cont, /echo -u a:b/);
+});

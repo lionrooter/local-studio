@@ -131,7 +131,7 @@ def public_base_url(base: str) -> str:
         return ""
     had_scheme = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", text) is not None
     if not had_scheme:
-        text = "//" + text
+        text = "//" + text.lstrip("/")
     try:
         parts = urllib.parse.urlsplit(text)
         host = parts.hostname or ""
@@ -146,6 +146,8 @@ def public_base_url(base: str) -> str:
     if port is not None:
         host = f"{host}:{port}"
     result = urllib.parse.urlunsplit((parts.scheme, host, parts.path, "", ""))
+    if "@" in result:
+        return ""
     return result if had_scheme else result.lstrip("/")
 
 

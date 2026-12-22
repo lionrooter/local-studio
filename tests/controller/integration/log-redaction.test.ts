@@ -230,6 +230,53 @@ describe("redactLogLine", () => {
     }
   });
 
+  test("redacts re-review regressions for pair calls, skip rules and prose tails", () => {
+    for (const text of [
+      `xhr.setRequestHeader("X-API-Key", "lowercaseonly")`,
+      `res.setHeader("Authorization", "lowercaseonly")`,
+      `req.header("x-api-key", "lowercaseonly")`,
+      `["x-api-key", "lowercaseonly"]`,
+      `new Headers([["authorization", "lowercaseonly"]])`,
+      "api_key: 12345678901234567890",
+      "access_token: 9876543210",
+      "SECRET_KEY: 123456",
+      "api_key: my_secret_password",
+      "secret_key: correct_horse_battery",
+      "token: correct_horse",
+      "API_KEY: abc",
+      "AUTH_TOKEN: xyz",
+      "use password: hunterTwo to log in",
+      "db_password: hunter2 # value is documented in wiki",
+      "login with password: hunter2 which identifies you",
+      "password: hunter2 # this is required",
+      "password: must-have-1234",
+      "password: required!X9",
+      "password: click-clack99",
+      "password: header-9xQ",
+      "password: hunter(2)",
+      "password: Summer(2024)",
+    ]) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toMatch(/lowercaseonly|12345678901234567890|9876543210|my_secret_password|correct_horse|hunterTwo|hunter2|must-have-1234|required!X9|click-clack99|header-9xQ|hunter\(2\)|Summer\(2024\)/);
+    }
+    for (const text of [
+      `i18n.add("password", "Password")`,
+      `translations.set("token", "Token")`,
+      `labels.put("secret", "Secret")`,
+      "password: form.password,",
+      "token: obj.value",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+    expect(redactLogLine("C:\\Windows\\System32\\curl.exe -u admin:hunter2")).toBe(
+      "C:\\Windows\\System32\\curl.exe -u [redacted]",
+    );
+    expect(redactLogContent("curl https://x \\\n  echo -u a:b\n")).toBe(
+      "curl https://x \\\n  echo -u a:b\n",
+    );
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";

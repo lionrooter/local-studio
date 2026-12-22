@@ -7,7 +7,7 @@ const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
 const SECRET_ENV_KEY = String.raw`(?:API_KEY|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_KEY_BASE|_SECRET_BASE|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
 const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|token|secret|secret_key|secret_key_base|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
 const SECRET_ASSIGN_FIELD = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*(?:_PASSWORD|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_MASTER_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_API_TOKEN)|password|passwd|secret|secret_key|secret_key_base|client_secret|api[_-]?key|subscription[_-]?key|ocp-apim-subscription-key|token|access_token|auth_token|refresh_token|id_token|client_token|hf_token|openai_api_key|anthropic_api_key)`;
-const PAIR_CALL_FIELD = SECRET_FIELD;
+const PAIR_CALL_FIELD = String.raw`(?:authorization|proxy-authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)`;
 const PAIR_CALL_SETTER = String.raw`(?:set|append|setItem|add|put|update|write|create|save)`;
 const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|subscription${SEP}key|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
 const SECRET_FORM = String.raw`(?:api[_-]key|(?:access|refresh|id)_token|client_secret|password)`;
@@ -35,14 +35,18 @@ const YAML_ENV_SECRET_LINE = new RegExp(
 const TYPE_VALUE =
   /^(?:string|str|number|int|integer|float|double|bool|boolean|null|nil|undefined|none|any|object|unknown|void|never|required|optional|true|false|yes|no|\||>|>-|\|-|\$\{.*\}|\{\{.*\}\}|<[^>]+>)\s*[;,]?$/i;
 const CODE_LIKE_VALUE =
-  /^(?:await\s+)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\([^)]*\)(?:\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?)*\s*[;,]?$/;
+  /^(?:(?:await\s+)?(?:[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?(?:\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?)*\s*\([^)]*\)|await\s+[A-Za-z_$][\w$]*\s*\([^)]*\)|[a-z_$][\w$]*[A-Z][\w$]*\s*\([^)]*\))(?:\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?)*\s*[;,]?)$/;
 const PROSE_VALUE =
-  /^(?:must\b|should\b|enter\b.*\bthen\b|header\b|at least\b|used by\b|see\s+docs?\b|press\b|click\b|required\b)/i;
-const PROSE_LINE = /\b(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b|\bidentifies\b/i;
+  /^(?:must(?=\s|$)|should(?=\s|$)|enter\s.*\sthen\b|header(?=\s|$)|at least\b|used by\b|see\s+docs?\b|press(?=\s|$)|click(?=\s|$)|required(?=\s|$))/i;
+const PROSE_LINE = /^(?:[a-z][a-z0-9_'-]*\s+)?(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b|^identifies\b/i;
 const SNAKE_IDENT = /^[a-z]+(?:_[a-z]+)+$/;
 const SHORT_IDENT = /^[a-z]{1,3}$/;
 const CAMEL_IDENT = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
-const NUMERIC_CONFIG_FIELD = /(?:^|_)(?:num|count|max|min|size|limit)(?:_|$)|(?:^|_)(?:key|token)$|^token$|^key$/;
+const CODE_LINE = /[{}]|=>|\b(?:const|let|var|function|return|class|import|export)\b/;
+const CONFIG_KEY_FIELD = /(?:^|_)(?:num|count|max|min|size|limit)(?:_|$)/;
+const NON_SECRET_KEY_FIELD = /(?:^|_)(?:sort|primary|foreign|cache|partition|group|index|lookup|map|routing|shard|storage|idempotency)_key$/;
+const isNonSecretKeyField = (field: string): boolean =>
+  CONFIG_KEY_FIELD.test(field) || NON_SECRET_KEY_FIELD.test(field);
 const CURL_FLAG = String.raw`(?:--(?:proxy-)?user(?:\s+|=)|-u(?:\s+|=)|-u(?=\S)|-[A-Za-z]*[uU](?:\s+|=))`;
 const CURL_VALUE = String.raw`(?:"(?=[^"]*:)(?:\\.|[^"\\])*"|'(?=[^']*:)(?:\\.|[^'\\])*'|(?=[^\s]*:)(?:[^\s"']|"[^"]*"|'[^']*')+)`;
 const CURL_CREDENTIAL = new RegExp(
@@ -57,8 +61,8 @@ const WGET_PASSWORD = new RegExp(
   String.raw`((?:^|[\s"'\x60,])--password(?:\s+|=))` + QUOTED_OR_BARE,
   "gi",
 );
-const CURL_COMMAND = /(?:^|[\s;&|(`"'])(?:(?:[A-Za-z]:)?[./~][^\s]*\/)?curl(?:\.exe)?(?=[\s"'\x60]|$)/i;
-const WGET_COMMAND = /(?:^|[\s;&|(`"'])(?:(?:[A-Za-z]:)?[./~][^\s]*\/)?wget(?:\.exe)?(?=[\s"'\x60]|$)/i;
+const CURL_COMMAND = /(?:^|[\s;&|(`"'])(?:(?:[A-Za-z]:)?[./~\\][^\s]*[\\/])?curl(?:\.exe)?(?=[\s"'\x60]|$)/i;
+const WGET_COMMAND = /(?:^|[\s;&|(`"'])(?:(?:[A-Za-z]:)?[./~\\][^\s]*[\\/])?wget(?:\.exe)?(?=[\s"'\x60]|$)/i;
 
 const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(Authorization:\s*Digest\s+)[^\r\n]+/gi, `$1${REDACTED}`],
@@ -87,9 +91,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     new RegExp(
-      String.raw`((?:^|[\s.;])(?:[A-Za-z_$][\w$]*\.)*` +
-        PAIR_CALL_SETTER +
-        String.raw`\s*\(\s*(["'\x60])` +
+      String.raw`((["'\x60])` +
         PAIR_CALL_FIELD +
         String.raw`\2\s*,\s*)(["'\x60])(?:\\.|(?!\3)[^\\])*`,
       "gi",
@@ -125,7 +127,7 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     ),
     `$1${REDACTED}`,
   ],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)([^\s]+)(@)/gi, `$1${REDACTED}$3`],
+  [/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]*:)([^\s]+)(@)/gi, `$1${REDACTED}$3`],
   [/(?<![A-Za-z0-9])(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|hf_(?:[A-Za-z0-9]+_)*[A-Za-z0-9]{16,})/g, REDACTED],
   [/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9-])gl(?:pat|rt|soat)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9-])/g, REDACTED],
@@ -197,11 +199,12 @@ const shouldRedactYamlValue = (raw: string, field: string, line: string, midLine
   const candidate = value.replace(/\s+#.*$/, "").trim();
   if (!candidate) return false;
   if (TYPE_VALUE.test(candidate) || CODE_LIKE_VALUE.test(candidate)) return false;
-  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(line)) return false;
-  if (/^\d+$/.test(candidate) && NUMERIC_CONFIG_FIELD.test(field)) return false;
-  if (SNAKE_IDENT.test(candidate) && /(?:^|_)(?:key|token)$/.test(field)) return false;
-  if (SHORT_IDENT.test(candidate) && /(?:^|_)(?:key|token)$/.test(field)) return false;
-  if (midLine && CAMEL_IDENT.test(candidate)) return false;
+  if (/^[a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)+[;,]?$/.test(candidate)) return false;
+  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(candidate)) return false;
+  if (/\b(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b/i.test(line) && !/\d/.test(candidate)) return false;
+  if (/^\d+$/.test(candidate) && (CONFIG_KEY_FIELD.test(field) || /^(?:token|key)$/.test(field))) return false;
+  if ((SNAKE_IDENT.test(candidate) || SHORT_IDENT.test(candidate)) && isNonSecretKeyField(field)) return false;
+  if (midLine && CAMEL_IDENT.test(candidate) && CODE_LINE.test(line)) return false;
   return true;
 };
 
@@ -276,10 +279,15 @@ const splitCommandSegments = (line: string): string[] => {
   return segments;
 };
 
+const looksLikeCurlContinuation = (segment: string): boolean => {
+  const text = segment.trim();
+  return text.startsWith("-") || /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
+};
+
 const redactCurlCredentials = (line: string, continuedCurl: boolean): string =>
   splitCommandSegments(line)
     .map((segment) => {
-      if (continuedCurl || CURL_COMMAND.test(segment))
+      if (CURL_COMMAND.test(segment) || (continuedCurl && looksLikeCurlContinuation(segment)))
         return segment.replace(CURL_CREDENTIAL, `$1${REDACTED}`);
       if (WGET_COMMAND.test(segment))
         return segment
@@ -289,9 +297,29 @@ const redactCurlCredentials = (line: string, continuedCurl: boolean): string =>
     })
     .join("");
 
+
+const SECRET_PAIR_CALL = new RegExp(
+  String.raw`((?:^|[\s.;])(?:[A-Za-z_$][\w$]*\.)?` +
+    PAIR_CALL_SETTER +
+    String.raw`\s*\(\s*)(["'\x60])(` +
+    SECRET_FIELD +
+    String.raw`)\2(\s*,\s*)(["'\x60])((?:\\.|(?!\5)[^\\])*)`,
+  "gi",
+);
+
+const redactSecretSetterPairs = (line: string): string =>
+  line.replace(
+    SECRET_PAIR_CALL,
+    (match, prefix: string, quote: string, field: string, sep: string, valueQuote: string, value: string) =>
+      value.toLowerCase() === field.toLowerCase()
+        ? match
+        : `${prefix}${quote}${field}${quote}${sep}${valueQuote}${REDACTED}`,
+  );
+
 const redactLine = (line: string, continuedCurl: boolean): string => {
   const curled = redactCurlCredentials(line, continuedCurl);
-  const start = redactLineStartSecret(curled);
+  const paired = redactSecretSetterPairs(curled);
+  const start = redactLineStartSecret(paired);
   const assigned = start.matched ? start.line : redactMidLineSecret(start.line);
   return SECRET_RULES.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),

@@ -47,20 +47,44 @@ def exp(lp: float | None) -> float:
         return 0.0
 
 
-def topk_stats(top_logprobs: list[dict] | None) -> dict:
+def normalize_top_logprobs(top_logprobs) -> list[dict]:
+    if isinstance(top_logprobs, dict):
+        mapped = [
+            {"token": token, "logprob": lp}
+            for token, lp in top_logprobs.items()
+            if as_number(lp) is not None
+        ]
+        mapped.sort(key=lambda item: item["logprob"], reverse=True)
+        return mapped
+    if not isinstance(top_logprobs, list):
+        return []
+    out = []
+    for item in top_logprobs:
+        if not isinstance(item, dict):
+            continue
+        if as_number(item.get("logprob")) is not None:
+            out.append(item)
+            continue
+        mapped = [
+            {"token": token, "logprob": lp}
+            for token, lp in item.items()
+            if as_number(lp) is not None
+        ]
+        mapped.sort(key=lambda entry: entry["logprob"], reverse=True)
+        out.extend(mapped)
+    return out
+
+
+def topk_stats(top_logprobs) -> dict:
     """top_logprobs: list of {token, logprob[, bytes]} sorted by prob desc."""
-    if not isinstance(top_logprobs, list) or not top_logprobs:
+    entries = normalize_top_logprobs(top_logprobs)
+    if not entries:
         return {}
-    lps = [
-        lp
-        for t in top_logprobs
-        if isinstance(t, dict) and (lp := as_number(t.get("logprob"))) is not None
-    ]
-    if not lps:
-        return {}
+    lps = [entry["logprob"] for entry in entries]
     probs = [exp(x) for x in lps]
     Z = sum(probs)
-    # normalized entropy over the returned top-k (bounded 0..log k)
+    if not Z:
+        return {}
     H = 0.0
     for p in probs:
         if p > 0:
@@ -69,7 +93,7 @@ def topk_stats(top_logprobs: list[dict] | None) -> dict:
     H_norm = H / math.log(k) if k > 1 else 0.0
     def mass(n):
         return sum(probs[:n]) / Z if Z else 0.0
-    first = top_logprobs[0] if isinstance(top_logprobs[0], dict) else {}
+    first = entries[0]
     return {
         "top1_prob": probs[0],
         "top1_token": first.get("token"),
@@ -82,11 +106,12 @@ def topk_stats(top_logprobs: list[dict] | None) -> dict:
     }
 
 
-def chosen_rank(chosen_token: str | None, top_logprobs: list[dict] | None) -> int | None:
-    if not isinstance(chosen_token, str) or not isinstance(top_logprobs, list):
+def chosen_rank(chosen_token: str | None, top_logprobs) -> int | None:
+    if not isinstance(chosen_token, str):
         return None
-    for i, t in enumerate(top_logprobs):
-        if isinstance(t, dict) and t.get("token") == chosen_token:
+    entries = normalize_top_logprobs(top_logprobs)
+    for i, t in enumerate(entries):
+        if t.get("token") == chosen_token:
             return i + 1
     return None  # chosen not in top-k (rare; means it was outside top-20)
 
@@ -182,7 +207,8 @@ def aggregate_sweep(records: list[dict]) -> dict:
         rows = chat_tokens(r) if is_chat else completion_tokens(r)
         stats = [token_row_stats(x) for x in rows]
         n = len(stats)
-        valid = [s for s in stats if s.get("chosen_lp") is not None]
+        with_lp = [s for s in stats if s.get("chosen_lp") is not None]
+        with_top = [s for s in with_lp if "entropy_norm" in s]
         probe = {
             "id": r.get("probe"),
             "kind": r["kind"],
@@ -191,11 +217,11 @@ def aggregate_sweep(records: list[dict]) -> dict:
             "temperature": as_number(r.get("temperature")),
             "n_tokens": n,
             "first_token": stats[0] if stats else None,
-            "mean_entropy_norm": statistics.mean([s["entropy_norm"] for s in valid]) if valid else None,
-            "mean_top1_prob": statistics.mean([s["top1_prob"] for s in valid]) if valid else None,
-            "mean_surprise": statistics.mean([s["surprise"] for s in valid]) if valid else None,
-            "mean_top5_mass": statistics.mean([s["top5_mass"] for s in valid]) if valid else None,
-            "rank_counter": Counter(s["chosen_rank"] for s in valid if s["chosen_rank"] is not None),
+            "mean_entropy_norm": statistics.mean([s["entropy_norm"] for s in with_top]) if with_top else None,
+            "mean_top1_prob": statistics.mean([s["top1_prob"] for s in with_top]) if with_top else None,
+            "mean_surprise": statistics.mean([s["surprise"] for s in with_lp]) if with_lp else None,
+            "mean_top5_mass": statistics.mean([s["top5_mass"] for s in with_top]) if with_top else None,
+            "rank_counter": Counter(s["chosen_rank"] for s in with_top if s["chosen_rank"] is not None),
             "stats": stats,
         }
         # generated text (best-effort)
@@ -612,7 +638,7 @@ def load_records(paths: list[str]) -> tuple[list[dict], int, dict[str, list[dict
                     continue
                 try:
                     rec = json.loads(line)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, RecursionError, ValueError):
                     skipped += 1
                     continue
                 if not isinstance(rec, dict):
