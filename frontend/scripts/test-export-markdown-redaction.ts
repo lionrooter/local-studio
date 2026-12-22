@@ -617,6 +617,94 @@ test("leaves unquoted prose assignments untouched", () => {
   }
 });
 
+test("redacts quoted api-key forms, case variants and mid-line header values", () => {
+  const md = exported(
+    user('api-key="opaque-credential"'),
+    user("api-key='abc def'"),
+    user("api-key = 'abc def'"),
+    user("API-KEY=x"),
+    user("Api-Key=x"),
+    user("API-KEY: x"),
+    user("x api-key: Abc123Secret"),
+  );
+  assert.doesNotMatch(md, /opaque-credential|abc def|Abc123Secret/);
+  assert.match(md, /api-key=\[redacted\]/);
+  assert.match(md, /API-KEY=\[redacted\]/);
+  assert.match(md, /API-KEY: \[redacted\]/);
+});
+
+test("redacts APIM subscription keys in JSON, call, query and header forms", () => {
+  const md = exported(
+    user('{"Ocp-Apim-Subscription-Key": "opaque-credential"}'),
+    user("headers.set('Ocp-Apim-Subscription-Key', 'opaque-credential')"),
+    user("https://x?subscription-key=opaque-credential&x=1"),
+    user("Ocp-Apim-Subscription-Key: opaque-credential"),
+  );
+  assert.doesNotMatch(md, /opaque-credential/);
+  assert.match(md, /"Ocp-Apim-Subscription-Key": "\[redacted\]"/);
+  assert.match(md, /'Ocp-Apim-Subscription-Key', '\[redacted\]'/);
+  assert.match(md, /subscription-key=\[redacted\]/);
+});
+
+test("redacts quoted, joined, bundled and proxy curl credentials", () => {
+  const md = exported(
+    user("curl -u 'user:p@ss' https://x"),
+    user("curl --user 'admin:S3cr3t!' https://x"),
+    user('curl -u "user:pass" https://x'),
+    user("curl -uuser:pass https://x"),
+    user("curl -su user:pass https://x"),
+    user("curl -u KEY: https://x"),
+    user("curl -u :token https://x"),
+    user("curl -U user:pass https://x"),
+    user("curl --proxy-user user:pass https://x"),
+  );
+  assert.doesNotMatch(md, /user:p@ss|admin:S3cr3t|user:pass|:token|KEY:/);
+  assert.match(md, /curl -u \[redacted\] https:\/\/x/);
+  assert.match(md, /curl -su \[redacted\] https:\/\/x/);
+  assert.match(md, /curl --proxy-user \[redacted\] https:\/\/x/);
+});
+
+test("leaves non-curl -u commands untouched", () => {
+  for (const text of [
+    "docker run -u 1000:1000 image",
+    "sort -u file:line",
+    "python -u script.py:main",
+    "ps -u root:wheel",
+    "git log -u origin:main",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("redacts secret_key_base YAML lines and keeps whole value tails hidden", () => {
+  const md = exported(
+    user("secret_key_base: abcdef123456"),
+    user("SECRET_KEY_BASE: abcdef123456"),
+    user("password: hunter 2 words"),
+    user('password: hun"ter2'),
+  );
+  assert.doesNotMatch(md, /abcdef123456|hunter|2 words|ter2/);
+  assert.match(md, /secret_key_base: \[redacted\]/);
+  assert.match(md, /SECRET_KEY_BASE: \[redacted\]/);
+  assert.match(md, /password: \[redacted\]/);
+});
+
+test("keeps non-secret key config fields, prose validation lines and header docs untouched", () => {
+  for (const text of [
+    "sort_key: created_at",
+    "foreign_key: user_id",
+    "cache_key: user-1",
+    "partition_key: tenant_id",
+    "idempotency_key: order_42",
+    "max_token: 4096",
+    "Password: Must be at least 8 characters",
+    "api-key: header used by the client",
+    "The Ocp-Apim-Subscription-Key: header identifies the gateway.",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
 test("keeps paths, HF model IDs, CamelCase identifiers and dotted chains intact", () => {
   for (const text of [
     "path /Users/bryan/Projects/LocalStudio/v2/App ok",

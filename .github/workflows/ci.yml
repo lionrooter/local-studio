@@ -65,6 +65,9 @@ jobs:
       - name: Cleanup checks
         working-directory: ./frontend
         run: npm run check:cleanup
+      - name: Unit tests
+        working-directory: ./frontend
+        run: npm test
       - name: E2E tests
         working-directory: ./frontend
         run: npm run test:e2e

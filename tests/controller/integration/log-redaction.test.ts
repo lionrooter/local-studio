@@ -134,6 +134,39 @@ describe("redactLogLine", () => {
     expect(redactLogLine("secret_key: abcdef123")).toBe("secret_key: [redacted]");
   });
 
+  test("redacts quoted/bundled curl credentials and APIM key forms", () => {
+    expect(redactLogLine("curl -u 'user:p@ss' https://x")).toBe("curl -u [redacted] https://x");
+    expect(redactLogLine("curl -su user:pass https://x")).toBe("curl -su [redacted] https://x");
+    expect(redactLogLine("curl -uuser:pass https://x")).toBe("curl -u[redacted] https://x");
+    expect(redactLogLine("curl --proxy-user user:pass https://x")).toBe(
+      "curl --proxy-user [redacted] https://x",
+    );
+    expect(redactLogLine("headers.set('Ocp-Apim-Subscription-Key', 'opaque-credential')")).toBe(
+      "headers.set('Ocp-Apim-Subscription-Key', '[redacted]')",
+    );
+    expect(redactLogLine("https://x?subscription-key=opaque-credential&x=1")).toBe(
+      "https://x?subscription-key=[redacted]&x=1",
+    );
+    expect(redactLogLine('api-key="opaque-credential"')).toBe("api-key=[redacted]");
+    expect(redactLogLine("API-KEY=x")).toBe("API-KEY=[redacted]");
+  });
+
+  test("redacts YAML secret_key_base lines without touching prose or non-secret keys", () => {
+    expect(redactLogLine("secret_key_base: abcdef123456")).toBe("secret_key_base: [redacted]");
+    expect(redactLogLine("password: hunter 2 words")).toBe("password: [redacted]");
+    for (const text of [
+      "docker run -u 1000:1000 image",
+      "sort -u file:line",
+      "sort_key: created_at",
+      "cache_key: user-1",
+      "max_token: 4096",
+      "Password: Must be at least 8 characters",
+      "api-key: header used by the client",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";
