@@ -32,9 +32,12 @@ from collect import MANIFEST_SCHEMA_VERSION, probe_set_sha256, public_base_url
 # Math helpers (top-k logprobs -> probabilities)
 # ---------------------------------------------------------------------------
 def as_number(value) -> float | int | None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return value
-    return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return value if math.isfinite(value) else None
+    except (OverflowError, ValueError):
+        return None
 
 
 def exp(lp: float | None) -> float:
@@ -208,7 +211,7 @@ def aggregate_sweep(records: list[dict]) -> dict:
         stats = [token_row_stats(x) for x in rows]
         n = len(stats)
         with_lp = [s for s in stats if s.get("chosen_lp") is not None]
-        with_top = [s for s in with_lp if "entropy_norm" in s]
+        with_top = [s for s in with_lp if s.get("entropy_norm") is not None]
         probe = {
             "id": r.get("probe"),
             "kind": r["kind"],
@@ -264,7 +267,9 @@ def stability_analysis(records: list[dict]) -> list[dict]:
             rows = completion_tokens(r)
             if rows:
                 s = token_row_stats(rows[0])
-                first_top1.append(s["top1_prob"])
+                value = s.get("top1_prob")
+                if value is not None:
+                    first_top1.append(value)
         out.append({
             "base": base,
             "n": len(runs),
@@ -367,7 +372,7 @@ def probe_table(agg: dict) -> str:
         rows += (
             f"<tr>"
             f'<td class="mono">{esc(p["id"])}</td>'
-            f'<td class="num">{p["latency_ms"]}</td>'
+            f'<td class="num">{fmt_n(p.get("latency_ms"), 1)}</td>'
             f'<td class="num">{p["n_tokens"]}</td>'
             f'<td class="num">{fmt_n(p.get("mean_entropy_norm"))}</td>'
             f'<td class="num">{fmt_pct(p.get("mean_top1_prob"))}</td>'
@@ -677,18 +682,33 @@ def manifest_issues(manifests_by_path: dict[str, list[dict]]) -> list[str]:
         if len(hashes) > 1:
             issues.append(f"manifest probe_set_sha256 mismatch within {name}")
         hash_values.extend(hashes.values())
+    manifest_files = [manifests for manifests in manifests_by_path.values() if manifests]
     unique_schemas = {_canonical(v) for v in schema_values}
-    if len(unique_schemas) > 1:
+    if len(manifest_files) > 1 and len(unique_schemas) > 1:
         issues.append(f"manifest schema_version mismatch across files: {sorted(unique_schemas)}")
-    elif unique_schemas and unique_schemas != {_canonical(MANIFEST_SCHEMA_VERSION)}:
+    elif len(unique_schemas) == 1 and unique_schemas != {_canonical(MANIFEST_SCHEMA_VERSION)}:
         issues.append(f"manifest schema_version {schema_values[0]} != current {MANIFEST_SCHEMA_VERSION}")
     unique_hashes = {_canonical(v) for v in hash_values}
     current_hash = probe_set_sha256()
-    if len(unique_hashes) > 1:
+    if len(manifest_files) > 1 and len(unique_hashes) > 1:
         issues.append(f"manifest probe_set_sha256 mismatch across files: {len(unique_hashes)} distinct values")
-    elif unique_hashes and unique_hashes != {_canonical(current_hash)}:
+    elif len(unique_hashes) == 1 and unique_hashes != {_canonical(current_hash)}:
         issues.append(f"manifest probe_set_sha256 {str(hash_values[0])[:12]} != current probe set {current_hash[:12]}")
     return issues
+
+
+def manifest_provenance(
+    manifests_by_path: dict[str, list[dict]], fallback_base: str, fallback_model: str
+) -> tuple[str, str]:
+    base = ""
+    model = ""
+    for manifests in manifests_by_path.values():
+        for manifest in manifests:
+            if not base and isinstance(manifest.get("base_url"), str):
+                base = manifest["base_url"]
+            if not model and isinstance(manifest.get("model"), str):
+                model = manifest["model"]
+    return base or fallback_base, model or fallback_model
 
 
 def main() -> int:
@@ -714,10 +734,11 @@ def main() -> int:
     agg = aggregate_sweep(sweep_recs)
     stab = stability_analysis(sweep_recs)
     mon = monitor_summary(monitor_recs)
+    base_url, model = manifest_provenance(manifests_by_path, args.base_url, args.model)
     meta = {
         "generated": datetime.now().isoformat(timespec="seconds"),
-        "base": public_base_url(args.base_url),
-        "model": args.model,
+        "base": public_base_url(base_url),
+        "model": model,
         "files": ", ".join(os.path.basename(f) for f in args.files),
         "skipped_lines": skipped,
         "manifest_issues": "; ".join(issues),

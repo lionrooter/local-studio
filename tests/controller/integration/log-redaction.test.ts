@@ -358,3 +358,43 @@ describe("GET /logs/:sessionId redaction", () => {
     expect(raw).toContain("sk-openai-key");
   });
 });
+
+describe("redaction regression guards", () => {
+  test("redacts header setters and APIM/apiKey/wget assignments", () => {
+    for (const text of [
+      `req.setHeader("api-key", "s3cret")`,
+      `xhr.setRequestHeader("X-Api-Key", "s3cret")`,
+      `req.header("x-api-key", "s3cret")`,
+      `Header("Ocp-Apim-Subscription-Key", "s3cret")`,
+      `with_header("api-key", "s3cret")`,
+      "Ocp-Apim-Subscription-Key=abcd1234",
+      'apiKey = "abcd1234"',
+      "$env:AZURE_API_KEY = 'abcd1234'",
+      "wget --http-password=secretpw https://x",
+    ]) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toMatch(/s3cret|abcd1234|secretpw/);
+    }
+  });
+
+  test("preserves separators, non-curl docker flags and code references", () => {
+    expect(redactLogLine("curl -u user:pw; echo ok")).toBe("curl -u [redacted]; echo ok");
+    expect(redactLogLine("curl -u user:pw && echo ok")).toBe("curl -u [redacted] && echo ok");
+    expect(redactLogLine("docker run -u 1000:1000 /usr/bin/curl -u admin:pw")).toBe(
+      "docker run -u 1000:1000 /usr/bin/curl -u [redacted]",
+    );
+    expect(redactLogLine("Password: 8 characters minimum")).toBe("Password: 8 characters minimum");
+    expect(redactLogLine("Note: password: see docs")).toBe("Note: password: see docs");
+    expect(redactLogLine("token: form.password")).toBe("token: form.password");
+  });
+
+  test("redacts only curl/wget JSON argv credentials", () => {
+    expect(redactLogLine(`["curl", "-u", "user:pass"]`)).toBe(`["curl", "-u", "[redacted]"]`);
+    expect(redactLogLine(`['curl', '-u', "user'x:pass"]`)).toBe(`['curl', '-u', "[redacted]"]`);
+    expect(redactLogLine(`["wget", "-U", "Agent:1"]`)).toBe(`["wget", "-U", "Agent:1"]`);
+    expect(redactLogLine(`["docker", "run", "-u", "1000:1000", "img"]`)).toBe(
+      `["docker", "run", "-u", "1000:1000", "img"]`,
+    );
+  });
+});

@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import subprocess
 import sys
@@ -161,6 +162,94 @@ class ManifestIssuesTests(unittest.TestCase):
 
     def test_reports_no_manifest_at_all(self):
         self.assertEqual(analyze.manifest_issues({"a.jsonl": []}), ["no manifest record found"])
+
+
+class RegressionTests(unittest.TestCase):
+    def test_single_file_conflicting_manifests_do_not_report_cross_file_mismatch(self):
+        manifests = [
+            {"kind": "manifest", "schema_version": 1, "probe_set_sha256": "a"},
+            {"kind": "manifest", "schema_version": 2, "probe_set_sha256": "b"},
+        ]
+        issues = analyze.manifest_issues({"a.jsonl": manifests})
+        self.assertTrue(any("within a.jsonl" in issue for issue in issues))
+        self.assertFalse(any("across files" in issue for issue in issues))
+
+    def test_nan_and_infinite_values_are_ignored(self):
+        self.assertIsNone(analyze.as_number(float("nan")))
+        self.assertIsNone(analyze.as_number(float("inf")))
+        self.assertEqual(analyze.as_number(1.5), 1.5)
+        self.assertIsNone(analyze.as_number(True))
+        stats = analyze.topk_stats(
+            [
+                {"token": "a", "logprob": float("nan")},
+                {"token": "b", "logprob": float("-inf")},
+                {"token": "c", "logprob": -0.5},
+            ]
+        )
+        self.assertAlmostEqual(stats["top1_prob"], math.exp(-0.5))
+        self.assertAlmostEqual(stats["top5_mass"], 1.0)
+        agg = analyze.aggregate_sweep(
+            [
+                {
+                    "kind": "completion",
+                    "probe": "p",
+                    "latency_ms": float("nan"),
+                    "response": {
+                        "choices": [
+                            {
+                                "text": "hi",
+                                "logprobs": {
+                                    "tokens": ["hi"],
+                                    "token_logprobs": [-0.1],
+                                    "top_logprobs": [{"token": "hi", "logprob": float("nan")}],
+                                },
+                            }
+                        ]
+                    },
+                }
+            ]
+        )
+        self.assertIsNone(agg["probes"][0]["latency_ms"])
+        self.assertIsNone(agg["probes"][0]["mean_entropy_norm"])
+
+    def test_report_uses_manifest_provenance(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            out = os.path.join(d, "report.html")
+            with open(path, "w") as f:
+                f.write(
+                    "\n".join(
+                        [
+                            json.dumps(
+                                {
+                                    "kind": "manifest",
+                                    "schema_version": collect.MANIFEST_SCHEMA_VERSION,
+                                    "probe_set_sha256": collect.probe_set_sha256(),
+                                    "model": "manifest-model",
+                                    "base_url": "http://manifest-host:9000/v1",
+                                }
+                            ),
+                            json.dumps({"kind": "health_vllm", "status": 200, "latency_ms": 10.0}),
+                        ]
+                    )
+                    + "\n"
+                )
+            result = subprocess.run(
+                [sys.executable, os.path.join(HERE, "analyze.py"), path, "-o", out],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with open(out) as report:
+                content = report.read()
+            self.assertIn("manifest-model", content)
+            self.assertIn("http://manifest-host:9000/v1", content)
+
+    def test_public_base_url_rejects_protocol_relative_userinfo(self):
+        for raw in ["///user:pw@host/v1", "//user:pw@host/v1", "  //u@h", "http:/u:p@h"]:
+            out = collect.public_base_url(raw)
+            self.assertNotIn("@", out)
+            self.assertNotIn("user:pw", out)
 
 
 class ReportTests(unittest.TestCase):

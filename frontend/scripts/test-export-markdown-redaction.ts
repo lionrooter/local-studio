@@ -918,3 +918,73 @@ test("keeps UI labels, property access and curl continuation commands untouched"
   const cont = exported(user("curl https://x \\\n  echo -u a:b"));
   assert.match(cont, /echo -u a:b/);
 });
+
+test("redacts APIM and apiKey assignments across env, bracket and wget forms", () => {
+  const md = exported(
+    user("Ocp-Apim-Subscription-Key=abcd1234"),
+    user('apiKey = "abcd1234"'),
+    user("headers['Ocp-Apim-Subscription-Key'] = 'abcd1234'"),
+    user("$env:AZURE_API_KEY = 'abcd1234'"),
+    user("wget --http-password=secretpw https://x"),
+    user("wget --proxy-password=secretpw https://x"),
+  );
+  assert.doesNotMatch(md, /abcd1234|secretpw/);
+  assert.match(md, /Ocp-Apim-Subscription-Key=\[redacted\]/);
+  assert.match(md, /headers\['Ocp-Apim-Subscription-Key'\] = '\[redacted\]'/);
+});
+
+test("keeps shell separators and scopes curl credentials to curl commands", () => {
+  const md = exported(
+    user("curl -u user:pw; echo ok"),
+    user('curl -u "user:pw" && echo ok'),
+    user("curl -u user:pw | tee log"),
+    user("curl x \\\n -o out ; docker run -u 1000:1000 i"),
+    user("docker run -u 1000:1000 /usr/bin/curl -u admin:pw"),
+  );
+  assert.doesNotMatch(md, /user:pw|admin:pw/);
+  assert.match(md, /curl -u \[redacted\]; echo ok/);
+  assert.match(md, /curl -u \[redacted\] && echo ok/);
+  assert.match(md, /curl -u \[redacted\] \| tee log/);
+  assert.match(md, /docker run -u 1000:1000 i/);
+  assert.match(md, /docker run -u 1000:1000 \/usr\/bin\/curl -u \[redacted\]/);
+});
+
+test("redacts JSON argv credentials without touching docker or wget user agents", () => {
+  const md = exported(
+    user(`["curl", "-u", "user:pass"]`),
+    user(`['curl', '-u', "user'x:pass"]`),
+    user(`["wget", "-U", "Agent:1"]`),
+    user(`["ps", "-u", "root:root"]`),
+    user(`["docker", "run", "-u", "1000:1000", "img"]`),
+    user(`{"command": "curl -u \\"admin:SECRET\\" https://x"}`),
+  );
+  assert.doesNotMatch(md, /user:pass|user'x:pass|admin:SECRET/);
+  assert.match(md, /\["curl", "-u", "\[redacted\]"\]/);
+  assert.match(md, /\['curl', '-u', "\[redacted\]"\]/);
+  assert.match(md, /\["wget", "-U", "Agent:1"\]/);
+  assert.match(md, /\["ps", "-u", "root:root"\]/);
+  assert.match(md, /\["docker", "run", "-u", "1000:1000", "img"\]/);
+});
+
+test("keeps prose validation lines and code references untouched", () => {
+  for (const text of [
+    "Password: 8 characters minimum",
+    "Note: password: see docs",
+    "token: form.password",
+    "password: form.password,",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("stays linear on adversarial repeated input", () => {
+  const inputs = [
+    '"(."'.repeat(10000),
+    '";/"'.repeat(10000),
+    "a.".repeat(20000) + "set(",
+    "curl " + ",-u".repeat(10000),
+  ];
+  const started = Date.now();
+  for (const input of inputs) exported(user(input));
+  assert.ok(Date.now() - started < 1000);
+});
