@@ -1107,6 +1107,22 @@ test("keeps code, type and prose bare Authorization values untouched", () => {
     assert.doesNotMatch(out, /hunterTwoSecret/);
     assert.match(out, /Authorization: \[redacted\]/);
   }
+  const longToken = "a".repeat(602);
+  for (const [text, secret] of [
+    ["Authorization: admin:hunter2pass", "hunter2pass"],
+    ["Authorization: keyid123:hunterTwoSecret", "hunterTwoSecret"],
+    ["curl -H 'Authorization: keyid123:hunterTwoSecret' https://x", "hunterTwoSecret"],
+    [`curl -H "Authorization: user:hunterTwoSecret" https://x`, "hunterTwoSecret"],
+    [`  -H "Authorization: tenant:hunterTwoSecret" \\`, "hunterTwoSecret"],
+    ["Authorization: urn:secret:hunterTwoSecret", "hunterTwoSecret"],
+    [`Authorization: ${longToken}`, longToken],
+    [`curl -H 'Authorization: ${longToken}' https://x`, longToken],
+    ["INFO request {id: 5}, Authorization: xKm9PqLrTvWz82Ab", "xKm9PqLrTvWz82Ab"],
+  ] as const) {
+    const out = exported(user(text));
+    assert.doesNotMatch(out, new RegExp(secret));
+    assert.match(out, /Authorization: \[redacted\]/);
+  }
   for (const [text, expected] of [
     [
       `curl -H 'Authorization: hunterTwoSecret' -d '{"a":1}' https://x`,

@@ -367,6 +367,25 @@ describe("redactLogLine", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  test("redacts colon-joined and over-512-character Authorization values", () => {
+    const longToken = "a".repeat(602);
+    for (const [text, secret] of [
+      ["Authorization: admin:hunter2pass", "hunter2pass"],
+      ["Authorization: keyid123:hunterTwoSecret", "hunterTwoSecret"],
+      ["curl -H 'Authorization: keyid123:hunterTwoSecret' https://x", "hunterTwoSecret"],
+      [`curl -H "Authorization: user:hunterTwoSecret" https://x`, "hunterTwoSecret"],
+      [`  -H "Authorization: tenant:hunterTwoSecret" \\`, "hunterTwoSecret"],
+      ["Authorization: urn:secret:hunterTwoSecret", "hunterTwoSecret"],
+      [`Authorization: ${longToken}`, longToken],
+      [`curl -H 'Authorization: ${longToken}' https://x`, longToken],
+      ["INFO request {id: 5}, Authorization: xKm9PqLrTvWz82Ab", "xKm9PqLrTvWz82Ab"],
+    ] as const) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toContain(secret);
+    }
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";

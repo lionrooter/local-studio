@@ -446,7 +446,8 @@ const redactSecretSetterPairs = (line: string): string => {
   );
 };
 
-const BARE_HEADER_TOKEN = String.raw`[^\s;,"'\x60(){}[\]:]{1,512}`;
+const BARE_SEGMENT = String.raw`[^\s;,"'\x60(){}[\]:]+`;
+const BARE_HEADER_TOKEN = BARE_SEGMENT + String.raw`(?::` + BARE_SEGMENT + String.raw`){0,8}`;
 const BARE_AUTH_SCHEME =
   /^(?:bearer|basic|token|bot|digest|negotiate|ntlm|none|required|apikey|sharedkey|sharedaccesssignature|aws4-hmac-sha256|ssws|hawk)$/i;
 const BARE_AUTHORIZATION_RULE = new RegExp(
@@ -471,6 +472,7 @@ const shouldRedactBareAuthorization = (
 ): boolean => {
   const value = raw.trim();
   if (!value || value === REDACTED) return false;
+  if (value.length > 512) return true;
   if (TYPE_VALUE.test(value) || CODE_LIKE_VALUE.test(value)) return false;
   if (/^[a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)+[;,]?$/.test(value)) return false;
   if (PROSE_VALUE.test(value) || PROSE_SEE_DOCS.test(value)) return false;
@@ -479,7 +481,13 @@ const shouldRedactBareAuthorization = (
     const before = line.slice(Math.max(0, offset - 128), offset).trimEnd();
     if (isHeading || /[.!?]$/.test(before) || /^[A-Za-z][A-Za-z ,.'-]*:?$/.test(before)) return false;
   }
-  if (CAMEL_IDENT.test(value) && lineHasCode && isObjectLiteralPosition(line, offset)) return false;
+  if (
+    CAMEL_IDENT.test(value) &&
+    !/\d/.test(value) &&
+    lineHasCode &&
+    isObjectLiteralPosition(line, offset)
+  )
+    return false;
   return true;
 };
 const redactBareAuthorization = (line: string): string => {
