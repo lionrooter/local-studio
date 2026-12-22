@@ -25,6 +25,8 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import datetime
 
+from collect import MANIFEST_SCHEMA_VERSION, probe_set_sha256, public_base_url
+
 
 # ---------------------------------------------------------------------------
 # Math helpers (top-k logprobs -> probabilities)
@@ -474,6 +476,13 @@ def build_html(agg: dict, stab: list, mon: dict, meta: dict) -> str:
         f"<div class=sub>{esc(meta.get('generated'))} &middot; source: vLLM {esc(meta.get('base'))} "
         f"&middot; model: {esc(meta.get('model'))} &middot; probes: {len(probes)} ({ok} ok) "
         f"&middot; files: {esc(meta.get('files'))}</div>"
+        + (
+            f"<div class=sub>skipped malformed lines: {meta.get('skipped_lines')}"
+            + (f" &middot; manifest issues: {esc(meta.get('manifest_issues'))}" if meta.get('manifest_issues') else "")
+            + "</div>"
+            if meta.get("skipped_lines") or meta.get("manifest_issues") else ""
+        )
+        +
 
         "<h2>Overview</h2>"
         f'<div class=kvs>'
@@ -542,8 +551,9 @@ def build_html(agg: dict, stab: list, mon: dict, meta: dict) -> str:
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-def load_records(paths: list[str]) -> list[dict]:
+def load_records(paths: list[str]) -> tuple[list[dict], int]:
     recs = []
+    skipped = 0
     for p in paths:
         with open(p) as f:
             for line in f:
@@ -552,8 +562,27 @@ def load_records(paths: list[str]) -> list[dict]:
                     try:
                         recs.append(json.loads(line))
                     except json.JSONDecodeError:
-                        pass
-    return recs
+                        skipped += 1
+    return recs, skipped
+
+
+def manifest_issues(records: list[dict]) -> list[str]:
+    manifests = [r for r in records if r.get("kind") == "manifest"]
+    if not manifests:
+        return ["no manifest record found"]
+    issues = []
+    schema_versions = sorted({m.get("schema_version") for m in manifests}, key=str)
+    if len(schema_versions) > 1:
+        issues.append(f"manifest schema_version mismatch across files: {schema_versions}")
+    elif schema_versions != [MANIFEST_SCHEMA_VERSION]:
+        issues.append(f"manifest schema_version {schema_versions[0]} != current {MANIFEST_SCHEMA_VERSION}")
+    hashes = sorted({m.get("probe_set_sha256") for m in manifests}, key=str)
+    current_hash = probe_set_sha256()
+    if len(hashes) > 1:
+        issues.append(f"manifest probe_set_sha256 mismatch across files: {len(hashes)} distinct values")
+    elif hashes and hashes[0] != current_hash:
+        issues.append(f"manifest probe_set_sha256 {str(hashes[0])[:12]} != current probe set {current_hash[:12]}")
+    return issues
 
 
 def main() -> int:
@@ -564,7 +593,12 @@ def main() -> int:
     ap.add_argument("--model", default="glm-5.2")
     args = ap.parse_args()
 
-    records = load_records(args.files)
+    records, skipped = load_records(args.files)
+    issues = manifest_issues(records)
+    if skipped:
+        print(f"warning: skipped {skipped} malformed JSONL line(s)")
+    for issue in issues:
+        print(f"warning: {issue}")
     sweep_recs = [r for r in records if r.get("kind") in ("completion", "chat")]
     monitor_recs = [r for r in records if r.get("kind", "").startswith("health") or r.get("kind") in ("models", "ping_completion")]
     agg = aggregate_sweep(sweep_recs)
@@ -572,9 +606,11 @@ def main() -> int:
     mon = monitor_summary(monitor_recs)
     meta = {
         "generated": datetime.now().isoformat(timespec="seconds"),
-        "base": args.base_url,
+        "base": public_base_url(args.base_url),
         "model": args.model,
         "files": ", ".join(os.path.basename(f) for f in args.files),
+        "skipped_lines": skipped,
+        "manifest_issues": "; ".join(issues),
     }
     html_doc = build_html(agg, stab, mon, meta)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
