@@ -1085,11 +1085,39 @@ test("keeps code, type and prose bare Authorization values untouched", () => {
     "Authorization: required",
     "## Authorization: overview",
     "401 Unauthorized. Authorization: missing",
+    "Authorization: [redacted]",
+    "Authorization: ${TOKEN}",
+    '-H "Authorization: ${TOKEN}"',
+    "-H 'Authorization: {{api_key}}'",
+    "Authorization: [hidden]",
   ]) {
     assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
   }
   const redacted = exported(user("Authorization: hunterTwoSecret"));
   assert.match(redacted, /Authorization: \[redacted\]/);
+  assert.doesNotMatch(exported(user(redacted)), /\[redacted\]\]/);
+  for (const [text, expected] of [
+    [
+      `curl -H 'Authorization: hunterTwoSecret' -d '{"a":1}' https://x`,
+      `curl -H 'Authorization: [redacted]' -d '{"a":1}' https://x`,
+    ],
+    [
+      `curl -H 'Authorization: hunterTwoSecret' https://x | jq '{id}'`,
+      `curl -H 'Authorization: [redacted]' https://x | jq '{id}'`,
+    ],
+    [
+      `wget --header='Authorization: hunterTwoSecret' https://x/import.csv`,
+      `wget --header='Authorization: [redacted]' https://x/import.csv`,
+    ],
+    [
+      `{"level":"info","msg":"Authorization: hunterTwoSecret"}`,
+      `{"level":"info","msg":"Authorization: [redacted]"}`,
+    ],
+    [`const h = 'Authorization: hunterTwoSecret';`, `const h = 'Authorization: [redacted]';`],
+    [`export HDR='Authorization: hunterTwoSecret'`, `export HDR='Authorization: [redacted]'`],
+  ] as const) {
+    assert.match(exported(user(text)), new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  }
 });
 
 test("stays linear with many quoted pairs on long single lines", () => {
@@ -1099,6 +1127,7 @@ test("stays linear with many quoted pairs on long single lines", () => {
     JSON.stringify(Array.from({ length: 80000 }, (_, i) => "ab" + (i % 100))),
     "f( 'a', 'b' )".repeat(20000),
     '{"id":"..","name":".."}'.repeat(20000),
+    "Authorization: x1, ".repeat(20000),
   ];
   const started = Date.now();
   for (const input of inputs) exported(user(input));

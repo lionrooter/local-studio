@@ -296,6 +296,53 @@ describe("redactLogLine", () => {
     expect(redactLogLine("Authorization: hunterTwoSecret")).toBe("Authorization: [redacted]");
   });
 
+  test("keeps bare Authorization redaction idempotent and placeholders untouched", () => {
+    for (const text of [
+      "Authorization: [redacted]",
+      "Authorization: ${TOKEN}",
+      "-H \"Authorization: ${TOKEN}\"",
+      "-H 'Authorization: {{api_key}}'",
+      "Authorization: [hidden]",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+    expect(redactLogLine(redactLogLine("Authorization: hunterTwoSecret"))).toBe(
+      "Authorization: [redacted]",
+    );
+    expect(redactLogLine(redactLogLine("curl -H 'Authorization: hunterTwoSecret' https://x"))).toBe(
+      "curl -H 'Authorization: [redacted]' https://x",
+    );
+  });
+
+  test("redacts quoted Authorization values alongside braces and code keywords", () => {
+    for (const [text, expected] of [
+      [
+        `curl -H 'Authorization: hunterTwoSecret' -d '{"a":1}' https://x`,
+        `curl -H 'Authorization: [redacted]' -d '{"a":1}' https://x`,
+      ],
+      [
+        `curl -H 'Authorization: hunterTwoSecret' https://x | jq '{id}'`,
+        `curl -H 'Authorization: [redacted]' https://x | jq '{id}'`,
+      ],
+      [
+        `wget --header='Authorization: hunterTwoSecret' https://x/import.csv`,
+        `wget --header='Authorization: [redacted]' https://x/import.csv`,
+      ],
+      [
+        `{"level":"info","msg":"Authorization: hunterTwoSecret"}`,
+        `{"level":"info","msg":"Authorization: [redacted]"}`,
+      ],
+      [`const h = 'Authorization: hunterTwoSecret';`, `const h = 'Authorization: [redacted]';`],
+      [`export HDR='Authorization: hunterTwoSecret'`, `export HDR='Authorization: [redacted]'`],
+    ] as const) {
+      expect(redactLogLine(text)).toBe(expected);
+    }
+    const many = "Authorization: x1, ".repeat(40000);
+    const started = Date.now();
+    redactLogLine(many);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";
