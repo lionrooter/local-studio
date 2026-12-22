@@ -22,6 +22,7 @@ const AUTHORIZATION = caseless("authorization");
 const X_API_KEY = caseless("x-api-key");
 const API_KEY = caseless("api-key");
 const APIM_KEY = caseless("ocp-apim-subscription-key");
+const PROXY_AUTHORIZATION = caseless("proxy-authorization");
 const HEADER_START = String.raw`(?:^|["'\x60])\s*`;
 const HEADER_START_VALUE = HEADER_TOKEN + String.raw`(?=\s*(?:$|["'\x60;,]))`;
 const QUERY_VALUE = String.raw`[^&\s#"'\x60]*(?<![)\]>.,;:!?])`;
@@ -38,11 +39,11 @@ const YAML_ENV_SECRET_LINE = new RegExp(
 const TYPE_VALUE =
   /^(?:string|str|number|int|integer|float|double|bool|boolean|null|nil|undefined|none|any|object|unknown|void|never|required|optional|true|false|yes|no|\||>|>-|\|-|\$\{.*\}|\{\{.*\}\}|<[^>]+>)\s*[;,]?$/i;
 const CODE_LIKE_VALUE =
-  /^(?:(?:await\s+)?(?:[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?(?:\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?)*\s*\([^)]*\)|await\s+[A-Za-z_$][\w$]*\s*\([^)]*\)|[a-z_$][\w$]*[A-Z][\w$]*\s*\([^)]*\))(?:\.[A-Za-z_$][\w$]*(?:\s*\([^)]*\))?)*\s*[;,]?)$/;
+  /^(?:(?:await\s+)?(?:[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*(?:\([^)]*\))?(?:\.[A-Za-z_$][\w$]*(?:\([^)]*\))?)*\([^)]*\)|await\s+[A-Za-z_$][\w$]*\([^)]*\)|[a-z_$][\w$]*[A-Z][\w$]*\([^)]*\))(?:\.[A-Za-z_$][\w$]*(?:\([^)]*\))?)*\s*[;,]?)$/;
 const PROSE_VALUE =
   /^(?:must(?=\s|$)|should(?=\s|$)|enter\s.*\sthen\b|header(?=\s|$)|at least\b|used by\b|see\s+docs?\b|press(?=\s|$)|click(?=\s|$)|required(?=\s|$)|\d+\s+characters?\b)/i;
 const PROSE_LINE =
-  /^(?:[a-z][a-z0-9_'-]*\s+)?(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b|^identifies\b|\bsee\s+docs?\b/i;
+  /^(?:[a-z][a-z0-9_'-]*\s+)?(?:is|are|was|were)\s+(?:documented|described|listed|shown)\b|^see\s+docs?\b/i;
 const SNAKE_IDENT = /^[a-z]+(?:_[a-z]+)+$/;
 const SHORT_IDENT = /^[a-z]{1,3}$/;
 const CAMEL_IDENT = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
@@ -120,6 +121,8 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(String.raw`((?<![\w-])` + API_KEY + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
   [new RegExp(`(${HEADER_START}${APIM_KEY}:\\s*)` + HEADER_START_VALUE, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?<![\w-])` + APIM_KEY + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
+  [new RegExp(`(${HEADER_START}${PROXY_AUTHORIZATION}:\\s*)` + HEADER_START_VALUE, "g"), `$1${REDACTED}`],
+  [new RegExp(String.raw`((?<![\w-])` + PROXY_AUTHORIZATION + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
   [
     new RegExp(
       String.raw`((?:^|[\s;{"'|\x60\[]|\$env:|export\s+)(?:` +
@@ -244,11 +247,12 @@ const shouldRedactYamlValue = (raw: string, field: string, line: string, midLine
   const candidate = value.replace(/\s+#.*$/, "").trim();
   if (!candidate) return false;
   const proseLine = line.replace(/\s+#.*$/, "").trim();
+  const tail = proseLine.slice(Math.max(0, proseLine.lastIndexOf(value)));
   if (TYPE_VALUE.test(candidate) || CODE_LIKE_VALUE.test(candidate)) return false;
   if (/^[a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)+[;,]?$/.test(candidate)) return false;
-  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(proseLine)) return false;
+  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(tail)) return false;
   if (
-    /\b(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b/i.test(proseLine) &&
+    /\b(?:is|are|was|were)\s+(?:documented|described|listed|shown)\b/i.test(proseLine) &&
     /^[a-z][a-z0-9_-]*$/.test(candidate)
   )
     return false;
@@ -332,12 +336,8 @@ const splitCommandSegments = (line: string): string[] => {
 };
 
 const looksLikeCurlContinuation = (segment: string): boolean => {
-  const text = segment.trim();
-  return (
-    text.startsWith("-") ||
-    /^["']?[a-z][a-z0-9+.-]*:\/\//i.test(text) ||
-    /^["']?\$(?:\{[^}]*\}|[A-Za-z_]\w*)(?=\s|$)/.test(text)
-  );
+  const first = segment.trim().split(/\s/)[0] ?? "";
+  return Boolean(first) && !/^[A-Za-z_][\w-]*$/.test(first);
 };
 
 const redactCredentialValue = (match: string, prefix: string, value: string): string =>
@@ -371,8 +371,13 @@ const redactCurlCredentials = (line: string, continuedCurl: boolean): string =>
     })
     .join("");
 
-const SECRET_PAIR_CALL =
-  /((?:^|[\s;])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\(\s*)(["'\x60])([A-Za-z0-9_-]+)\2(\s*,\s*)(["'\x60])((?:\\.|(?!\5)[^\\])*)\5/gi;
+const QUOTED_PAIR = /(["'\x60])([A-Za-z0-9_-]+)\1(\s*,\s*)(["'\x60])((?:\\.|(?!\4)[^\\])*)\4/gi;
+const setterCallBefore = (text: string): string => {
+  const trimmed = text.replace(/\s+$/, "");
+  if (!trimmed.endsWith("(")) return "";
+  const name = trimmed.slice(0, -1).replace(/\s+$/, "").match(/[A-Za-z0-9_$]+$/)?.[0] ?? "";
+  return name;
+};
 const HEADER_ARRAY_PAIR = new RegExp(
   String.raw`(\[\s*)(["'\x60])(` +
     PAIR_HEADER_FIELD +
@@ -382,14 +387,13 @@ const HEADER_ARRAY_PAIR = new RegExp(
 
 const redactSecretSetterPairs = (line: string): string => {
   const withCalls = line.replace(
-    SECRET_PAIR_CALL,
-    (match, prefix: string, quote: string, field: string, sep: string, valueQuote: string, value: string) => {
-      const callable = /([A-Za-z_$][\w$.]*)\s*\(\s*$/.exec(prefix)?.[1] ?? "";
-      const setter = callable.split(".").pop() ?? "";
+    QUOTED_PAIR,
+    (match, quote: string, field: string, sep: string, valueQuote: string, value: string, offset: number, whole: string) => {
+      const setter = setterCallBefore(whole.slice(0, offset));
       if (!PAIR_CALL_SETTER_RE.test(setter)) return match;
       if (!SECRET_FIELD_RE.test(field) && !HEADER_PAIR_FIELD_RE.test(field)) return match;
       if (value.toLowerCase() === field.toLowerCase()) return match;
-      return `${prefix}${quote}${field}${quote}${sep}${valueQuote}${REDACTED}${valueQuote}`;
+      return `${quote}${field}${quote}${sep}${valueQuote}${REDACTED}${valueQuote}`;
     },
   );
   return withCalls.replace(

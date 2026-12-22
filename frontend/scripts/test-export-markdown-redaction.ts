@@ -1005,3 +1005,31 @@ test("closes round 4 redaction gaps for continuations, prose comments and proxy 
   assert.match(md, /api_key: \[redacted\]/);
   assert.match(md, /"Proxy-Authorization", "\[redacted\]"/);
 });
+
+test("closes round 5 setter-chain, continuation and prose-tail gaps", () => {
+  const md = exported(
+    user(`req.headers().set('X-Api-Key', 'hunterTwoSecret')`),
+    user(`req?.headers.set('X-Api-Key', 'hunterTwoSecret')`),
+    user(`new Headers().set('x-api-key', 'hunterTwoSecret')`),
+    user(`x=headers.set('X-Api-Key', 'hunterTwoSecret')`),
+    user(`  .set('x-api-key', 'hunterTwoSecret')`),
+    user(`  .setHeader('password', 'hunterTwoSecret')`),
+    user(`.header("Proxy-Authorization", "hunterTwoSecret")`),
+    user("Proxy-Authorization: hunterTwoSecret"),
+    user(`curl -X POST \\\n  "$URL" -u admin:SECRETPW`),
+    user("curl -X POST \\\n  $BASE/v1/items -u admin:SECRETPW"),
+    user("curl -X POST \\\n  localhost:8080/v1 -u admin:SECRETPW"),
+    user("curl \\\n  $(cat url.txt) -u admin:SECRETPW"),
+    user("the api_key: huntertwosecret is required"),
+    user("the password: correcthorse is required"),
+    user("api_key: hunterTwoSecret see docs"),
+    user("password: hunterTwoSecret (see docs)"),
+    user("identifies password: hunterTwoSecret"),
+  );
+  assert.doesNotMatch(md, /hunterTwoSecret|SECRETPW|huntertwosecret|correcthorse/);
+  assert.match(md, /headers\.set\('X-Api-Key', '\[redacted\]'\)/);
+  assert.match(md, /\.set\('x-api-key', '\[redacted\]'\)/);
+  assert.match(md, /"Proxy-Authorization", "\[redacted\]"/);
+  assert.match(md, /Proxy-Authorization: \[redacted\]/);
+  assert.match(md, /"https:\/\/example|\$URL|\$BASE|localhost|cat url|\$\(cat url\.txt\)/);
+});
