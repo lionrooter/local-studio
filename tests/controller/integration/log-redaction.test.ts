@@ -389,6 +389,38 @@ describe("redaction regression guards", () => {
     expect(redactLogLine("token: form.password")).toBe("token: form.password");
   });
 
+  test("redacts round 6 proxy schemes, prose tails and split continuations", () => {
+    for (const [text, secret] of [
+      ["Proxy-Authorization: NTLM TlRMTVNTUAABAAAAB4IIogAAAAAAAAAA", "TlRMTVNTUAAB"],
+      ["Proxy-Authorization: Negotiate YIIZhunterTwoSecretAbCdEfGh1234", "YIIZhunterTwoSecret"],
+      ["Proxy-Authorization: ApiKey hunterTwoSecretValue1234", "hunterTwoSecretValue1234"],
+      ["password: hunterTwoSecret is documented", "hunterTwoSecret"],
+      ["password: Tr0ub4dor3 is listed in 1Password", "Tr0ub4dor3"],
+      ["the password: click123 and token: hunterTwoSecret are listed", "hunterTwoSecret"],
+      ["h.set?.('x-api-key','hunterTwoSecret')", "hunterTwoSecret"],
+      ["h.set<string>('x-api-key','hunterTwoSecret')", "hunterTwoSecret"],
+      ["Authorization: hunterTwoSecret", "hunterTwoSecret"],
+      ["curl https://x -u \\\nadmin:SECRETPW", "SECRETPW"],
+    ] as const) {
+      const out = redactLogContent(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toContain(secret);
+    }
+    expect(redactLogLine("Proxy-Authorization: Basic aHVudGVyOnR3bw==")).toBe(
+      "Proxy-Authorization: Basic [redacted]",
+    );
+    expect(redactLogLine("The token: field is documented")).toBe("The token: field is documented");
+    expect(redactLogContent("wget https://x \\\n--user=bob --http-password=SECRETPW")).toBe(
+      "wget https://x \\\n--user=bob --http-password=[redacted]",
+    );
+    expect(redactLogContent("curl -s \\\nlocalhost -u admin:SECRETPW")).toBe(
+      "curl -s \\\nlocalhost -u [redacted]",
+    );
+    expect(redactLogContent("curl https://x -u \\\nadmin:SECRETPW")).toBe(
+      "curl https://x -u \\\n[redacted]",
+    );
+  });
+
   test("redacts only curl/wget JSON argv credentials", () => {
     expect(redactLogLine(`["curl", "-u", "user:pass"]`)).toBe(`["curl", "-u", "[redacted]"]`);
     expect(redactLogLine(`['curl', '-u', "user'x:pass"]`)).toBe(`['curl', '-u', "[redacted]"]`);

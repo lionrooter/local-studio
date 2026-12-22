@@ -42,8 +42,10 @@ const CODE_LIKE_VALUE =
   /^(?:(?:await\s+)?(?:[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*(?:\([^)]*\))?(?:\.[A-Za-z_$][\w$]*(?:\([^)]*\))?)*\([^)]*\)|await\s+[A-Za-z_$][\w$]*\([^)]*\)|[a-z_$][\w$]*[A-Z][\w$]*\([^)]*\))(?:\.[A-Za-z_$][\w$]*(?:\([^)]*\))?)*\s*[;,]?)$/;
 const PROSE_VALUE =
   /^(?:must(?=\s|$)|should(?=\s|$)|enter\s.*\sthen\b|header(?=\s|$)|at least\b|used by\b|see\s+docs?\b|press(?=\s|$)|click(?=\s|$)|required(?=\s|$)|\d+\s+characters?\b)/i;
-const PROSE_LINE =
-  /^(?:[a-z][a-z0-9_'-]*\s+)?(?:is|are|was|were)\s+(?:documented|described|listed|shown)\b|^see\s+docs?\b/i;
+const PROSE_TAIL = /^(?:is|are|was|were)\s+(?:documented|described|listed|shown)\b/i;
+const PROSE_SEE_DOCS = /^see\s+docs?\b/i;
+const PROSE_NOUN =
+  /^(?:field|value|header|name|label|key|token|secret|password|passphrase|option|property|setting|entry|item|input|parameter|argument|string|text|prompt|placeholder|variable|flag|identifier|id|url|endpoint)$/i;
 const SNAKE_IDENT = /^[a-z]+(?:_[a-z]+)+$/;
 const SHORT_IDENT = /^[a-z]{1,3}$/;
 const CAMEL_IDENT = /^[a-z]+(?:[A-Z][a-z0-9]*)+$/;
@@ -122,7 +124,21 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`(${HEADER_START}${APIM_KEY}:\\s*)` + HEADER_START_VALUE, "g"), `$1${REDACTED}`],
   [new RegExp(String.raw`((?<![\w-])` + APIM_KEY + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
   [new RegExp(`(${HEADER_START}${PROXY_AUTHORIZATION}:\\s*)` + HEADER_START_VALUE, "g"), `$1${REDACTED}`],
-  [new RegExp(String.raw`((?<![\w-])` + PROXY_AUTHORIZATION + String.raw`:\s*)` + CREDENTIAL, "g"), `$1${REDACTED}`],
+  [
+    new RegExp(
+      String.raw`((?<![\w-])` + PROXY_AUTHORIZATION + String.raw`:\s*)` + HEADER_TOKEN + String.raw`(?=\s*(?:$|["'\x60;,#]))`,
+      "g",
+    ),
+    `$1${REDACTED}`,
+  ],
+  [new RegExp(`(${HEADER_START}${AUTHORIZATION}:\\s*)` + HEADER_START_VALUE, "g"), `$1${REDACTED}`],
+  [
+    new RegExp(
+      String.raw`((?<![\w-])` + AUTHORIZATION + String.raw`:\s*)` + HEADER_TOKEN + String.raw`(?=\s*(?:$|["'\x60;,#]))`,
+      "g",
+    ),
+    `$1${REDACTED}`,
+  ],
   [
     new RegExp(
       String.raw`((?:^|[\s;{"'|\x60\[]|\$env:|export\s+)(?:` +
@@ -247,15 +263,11 @@ const shouldRedactYamlValue = (raw: string, field: string, line: string, midLine
   const candidate = value.replace(/\s+#.*$/, "").trim();
   if (!candidate) return false;
   const proseLine = line.replace(/\s+#.*$/, "").trim();
-  const tail = proseLine.slice(Math.max(0, proseLine.lastIndexOf(value)));
+  const tail = proseLine.slice(Math.max(0, proseLine.lastIndexOf(candidate)));
   if (TYPE_VALUE.test(candidate) || CODE_LIKE_VALUE.test(candidate)) return false;
   if (/^[a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)+[;,]?$/.test(candidate)) return false;
-  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(tail)) return false;
-  if (
-    /\b(?:is|are|was|were)\s+(?:documented|described|listed|shown)\b/i.test(proseLine) &&
-    /^[a-z][a-z0-9_-]*$/.test(candidate)
-  )
-    return false;
+  if (PROSE_VALUE.test(candidate) || PROSE_SEE_DOCS.test(tail)) return false;
+  if (PROSE_NOUN.test(candidate) && PROSE_TAIL.test(tail.slice(candidate.length).trim())) return false;
   if (/^\d+$/.test(candidate) && (CONFIG_KEY_FIELD.test(field) || /^(?:token|key)$/.test(field))) return false;
   if ((SNAKE_IDENT.test(candidate) || SHORT_IDENT.test(candidate)) && isNonSecretKeyField(field)) return false;
   if (midLine && CAMEL_IDENT.test(candidate) && CODE_LINE.test(line)) return false;
@@ -335,9 +347,13 @@ const splitCommandSegments = (line: string): string[] => {
   return segments;
 };
 
+const NON_CONTINUATION_COMMAND =
+  /^(?:echo|printf|cat|grep|egrep|fgrep|sed|awk|sort|uniq|head|tail|tee|docker|podman|git|python|python3|node|bun|npm|npx|ls|cp|mv|rm|mkdir|touch|chmod|chown|export|set|unset|source)$/i;
 const looksLikeCurlContinuation = (segment: string): boolean => {
   const first = segment.trim().split(/\s/)[0] ?? "";
-  return Boolean(first) && !/^[A-Za-z_][\w-]*$/.test(first);
+  if (!first) return false;
+  if (!/^[A-Za-z_][\w-]*$/.test(first)) return true;
+  return /^localhost$/i.test(first) || !NON_CONTINUATION_COMMAND.test(first);
 };
 
 const redactCredentialValue = (match: string, prefix: string, value: string): string =>
@@ -360,11 +376,22 @@ const redactWgetSegment = (segment: string): string => {
   return segment.slice(0, found.index) + tail;
 };
 
+const redactContinuationSegment = (segment: string): string =>
+  segment
+    .replace(CURL_CREDENTIAL, redactCredentialValue)
+    .replace(WGET_CREDENTIAL, redactCredentialValue)
+    .replace(WGET_PASSWORD, (_match, prefix: string) => `${prefix}${REDACTED}`);
+
 const redactCurlCredentials = (line: string, continuedCurl: boolean): string =>
   splitCommandSegments(redactJsonArgv(line))
     .map((segment) => {
-      if (continuedCurl && looksLikeCurlContinuation(segment) && !CURL_COMMAND.test(segment))
-        return segment.replace(CURL_CREDENTIAL, redactCredentialValue);
+      if (
+        continuedCurl &&
+        looksLikeCurlContinuation(segment) &&
+        !CURL_COMMAND.test(segment) &&
+        !WGET_COMMAND.test(segment)
+      )
+        return redactContinuationSegment(segment);
       if (CURL_COMMAND.test(segment)) return redactCurlSegment(segment);
       if (WGET_COMMAND.test(segment)) return redactWgetSegment(segment);
       return segment;
@@ -372,11 +399,33 @@ const redactCurlCredentials = (line: string, continuedCurl: boolean): string =>
     .join("");
 
 const QUOTED_PAIR = /(["'\x60])([A-Za-z0-9_-]+)\1(\s*,\s*)(["'\x60])((?:\\.|(?!\4)[^\\])*)\4/gi;
-const setterCallBefore = (text: string): string => {
-  const trimmed = text.replace(/\s+$/, "");
-  if (!trimmed.endsWith("(")) return "";
-  const name = trimmed.slice(0, -1).replace(/\s+$/, "").match(/[A-Za-z0-9_$]+$/)?.[0] ?? "";
-  return name;
+const SETTER_LOOKBEHIND = 256;
+const isSetterIdentifierChar = (char: string): boolean => /[A-Za-z0-9_$]/.test(char);
+const isWhitespace = (char: string): boolean => /\s/.test(char);
+const setterCallBefore = (text: string, offset: number): string => {
+  const floor = Math.max(0, offset - SETTER_LOOKBEHIND);
+  let i = offset - 1;
+  while (i >= floor && isWhitespace(text[i] ?? "")) i--;
+  if (i < floor || text[i] !== "(") return "";
+  i--;
+  while (i >= floor && isWhitespace(text[i] ?? "")) i--;
+  if (i >= floor && text[i] === ">") {
+    let j = i - 1;
+    let depth = 1;
+    while (j >= floor && depth > 0) {
+      const char = text[j];
+      if (char === ">") depth++;
+      else if (char === "<") depth--;
+      j--;
+    }
+    if (depth !== 0) return "";
+    i = j;
+  }
+  if (i > floor && text[i] === "." && text[i - 1] === "?") i -= 2;
+  while (i >= floor && isWhitespace(text[i] ?? "")) i--;
+  const end = i + 1;
+  while (i >= floor && isSetterIdentifierChar(text[i] ?? "")) i--;
+  return text.slice(i + 1, end);
 };
 const HEADER_ARRAY_PAIR = new RegExp(
   String.raw`(\[\s*)(["'\x60])(` +
@@ -389,7 +438,7 @@ const redactSecretSetterPairs = (line: string): string => {
   const withCalls = line.replace(
     QUOTED_PAIR,
     (match, quote: string, field: string, sep: string, valueQuote: string, value: string, offset: number, whole: string) => {
-      const setter = setterCallBefore(whole.slice(0, offset));
+      const setter = setterCallBefore(whole, offset);
       if (!PAIR_CALL_SETTER_RE.test(setter)) return match;
       if (!SECRET_FIELD_RE.test(field) && !HEADER_PAIR_FIELD_RE.test(field)) return match;
       if (value.toLowerCase() === field.toLowerCase()) return match;
@@ -416,19 +465,35 @@ const redactLine = (line: string, continuedCurl: boolean): string => {
   );
 };
 
+const CONTINUATION_CREDENTIAL_FLAG =
+  /(?:^|\s)(--(?:proxy-)?user|-u|--(?:http|ftp|proxy)-password|--password)\s*$/;
+const CREDENTIAL_USER_FLAG = /^(?:-u|--(?:proxy-)?user)$/;
+const credentialFlagAtEnd = (line: string): string | null =>
+  CONTINUATION_CREDENTIAL_FLAG.exec(line.replace(/\\\s*$/, "").trimEnd())?.[1] ?? null;
+const redactPendingCredential = (line: string, flag: string): string => {
+  const match = /^(\s*)(\S+)([\s\S]*)$/.exec(line);
+  if (!match) return line;
+  const token = match[2] ?? "";
+  if (CREDENTIAL_USER_FLAG.test(flag) && !token.includes(":")) return line;
+  return `${match[1] ?? ""}${REDACTED}${match[3] ?? ""}`;
+};
+
 export const redactSecretLine = (line: string): string => redactLine(line, false);
 
 export const redactSecrets = (content: string): string => {
   let continuedCurl = false;
+  let pendingFlag: string | null = null;
   return content
     .replace(PEM_BLOCK, REDACTED)
     .split(/(\r?\n)/)
     .map((part, index) => {
       if (index % 2 === 1) return part;
-      const redacted = redactLine(part, continuedCurl);
+      const prepared = pendingFlag ? redactPendingCredential(part, pendingFlag) : part;
+      const redacted = redactLine(prepared, continuedCurl);
       const continues = /\\\s*$/.test(part);
       const hasCommand = CURL_COMMAND.test(part) || WGET_COMMAND.test(part);
       continuedCurl = continues && (continuedCurl || hasCommand);
+      pendingFlag = continues ? credentialFlagAtEnd(part) : null;
       return redacted;
     })
     .join("");

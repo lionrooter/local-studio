@@ -1033,3 +1033,57 @@ test("closes round 5 setter-chain, continuation and prose-tail gaps", () => {
   assert.match(md, /Proxy-Authorization: \[redacted\]/);
   assert.match(md, /"https:\/\/example|\$URL|\$BASE|localhost|cat url|\$\(cat url\.txt\)/);
 });
+
+test("closes round 6 proxy scheme, prose tail and continuation gaps", () => {
+  const md = exported(
+    user("Proxy-Authorization: NTLM TlRMTVNTUAABAAAAB4IIogAAAAAAAAAA"),
+    user("Proxy-Authorization: Negotiate YIIZhunterTwoSecretAbCdEfGh1234"),
+    user("Proxy-Authorization: ApiKey hunterTwoSecretValue1234"),
+    user("-H 'Proxy-Authorization: NTLM TlRMTVNTUAABAAAAB4IIogAAAAAAAAAA'"),
+    user("password: hunterTwoSecret is documented"),
+    user("password: Tr0ub4dor3 is listed in 1Password"),
+    user("the password: click123 and token: hunterTwoSecret are listed"),
+    user("the password: hunter2secret is shown below"),
+    user("passwords are documented; password: huntertwosecret"),
+    user("The token: field is documented"),
+    user("h.set?.('x-api-key','hunterTwoSecret')"),
+    user("h.set<string>('x-api-key','hunterTwoSecret')"),
+    user("Authorization: hunterTwoSecret"),
+    user("wget https://x \\\n--user=bob --http-password=SECRETPW"),
+    user("wget https://x \\\n--ftp-password SECRETPW"),
+    user("curl -s \\\nlocalhost -u admin:SECRETPW"),
+    user("curl -sS \\\n-X POST \\\nhost -u admin:SECRETPW"),
+    user("curl https://x -u \\\nadmin:SECRETPW"),
+  );
+  assert.doesNotMatch(
+    md,
+    /TlRMTVNTUAAB|YIIZhunterTwoSecret|hunterTwoSecretValue|hunterTwoSecret|Tr0ub4dor3|click123|hunter2secret|huntertwosecret|SECRETPW/,
+  );
+  assert.match(md, /Proxy-Authorization: NTLM \[redacted\]/);
+  assert.match(md, /Proxy-Authorization: Negotiate \[redacted\]/);
+  assert.match(md, /Proxy-Authorization: ApiKey \[redacted\]/);
+  assert.match(md, /-H 'Proxy-Authorization: NTLM \[redacted\]'/);
+  assert.match(md, /password: \[redacted\]\n/);
+  assert.match(md, /The token: field is documented/);
+  assert.match(md, /h\.set\?\.\('x-api-key','\[redacted\]'\)/);
+  assert.match(md, /h\.set<string>\('x-api-key','\[redacted\]'\)/);
+  assert.match(md, /Authorization: \[redacted\]/);
+  assert.match(md, /--http-password=\[redacted\]/);
+  assert.match(md, /--ftp-password \[redacted\]/);
+  assert.match(md, /localhost -u \[redacted\]/);
+  assert.match(md, /host -u \[redacted\]/);
+  assert.match(md, /-u \\\n\[redacted\]/);
+});
+
+test("stays linear with many quoted pairs on long single lines", () => {
+  const pairs = Array.from({ length: 2000 }, (_, i) => `('token','v${i}')`).join(" ");
+  const inputs = [
+    ("a".repeat(50) + " ").repeat(4000) + pairs,
+    JSON.stringify(Array.from({ length: 80000 }, (_, i) => "ab" + (i % 100))),
+    "f( 'a', 'b' )".repeat(20000),
+    '{"id":"..","name":".."}'.repeat(20000),
+  ];
+  const started = Date.now();
+  for (const input of inputs) exported(user(input));
+  assert.ok(Date.now() - started < 3000);
+});
