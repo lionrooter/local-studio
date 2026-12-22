@@ -65,6 +65,11 @@ jobs:
       - name: Cleanup checks
         working-directory: ./frontend
         run: npm run check:cleanup
+      - name: Unit tests
+        working-directory: ./frontend
+        run: npm test
+      - name: Logit analysis tests
+        run: python3 -m unittest discover -s scripts/logit-analysis -p 'test_*.py'
       - name: E2E tests
         working-directory: ./frontend
         run: npm run test:e2e

@@ -122,6 +122,270 @@ describe("redactLogLine", () => {
     );
   });
 
+  test("redacts curl user flags, *_KEY_BASE env keys and unquoted secret assignments", () => {
+    expect(redactLogLine("curl -u user:pass https://x")).toBe("curl -u [redacted] https://x");
+    expect(redactLogLine("curl --user user:pass https://x")).toBe(
+      "curl --user [redacted] https://x",
+    );
+    expect(redactLogLine("SECRET_KEY_BASE=abcdef123456")).toBe(
+      "SECRET_KEY_BASE=[redacted]",
+    );
+    expect(redactLogLine("password: hunter2")).toBe("password: [redacted]");
+    expect(redactLogLine("secret_key: abcdef123")).toBe("secret_key: [redacted]");
+  });
+
+  test("redacts quoted/bundled curl credentials and APIM key forms", () => {
+    expect(redactLogLine("curl -u 'user:p@ss' https://x")).toBe("curl -u [redacted] https://x");
+    expect(redactLogLine("curl -su user:pass https://x")).toBe("curl -su [redacted] https://x");
+    expect(redactLogLine("curl -uuser:pass https://x")).toBe("curl -u[redacted] https://x");
+    expect(redactLogLine("curl --proxy-user user:pass https://x")).toBe(
+      "curl --proxy-user [redacted] https://x",
+    );
+    expect(redactLogLine("headers.set('Ocp-Apim-Subscription-Key', 'opaque-credential')")).toBe(
+      "headers.set('Ocp-Apim-Subscription-Key', '[redacted]')",
+    );
+    expect(redactLogLine("https://x?subscription-key=opaque-credential&x=1")).toBe(
+      "https://x?subscription-key=[redacted]&x=1",
+    );
+    expect(redactLogLine('api-key="opaque-credential"')).toBe("api-key=[redacted]");
+    expect(redactLogLine("API-KEY=x")).toBe("API-KEY=[redacted]");
+  });
+
+  test("redacts YAML secret_key_base lines without touching prose or non-secret keys", () => {
+    expect(redactLogLine("secret_key_base: abcdef123456")).toBe("secret_key_base: [redacted]");
+    expect(redactLogLine("password: hunter 2 words")).toBe("password: [redacted]");
+    for (const text of [
+      "docker run -u 1000:1000 image",
+      "sort -u file:line",
+      "sort_key: created_at",
+      "cache_key: user-1",
+      "max_token: 4096",
+      "Password: Must be at least 8 characters",
+      "api-key: header used by the client",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
+  test("redacts mixed-quote pair calls, curl continuations and YAML list or uppercase assignments", () => {
+    expect(redactLogLine(`headers.set('x-api-key', "ab'cd")`)).toBe(
+      `headers.set('x-api-key', "[redacted]")`,
+    );
+    expect(redactLogLine('curl -u user:"pa ss" https://x')).toBe("curl -u [redacted] https://x");
+    expect(redactLogLine("- password: hunter")).toBe("- password: [redacted]");
+    expect(redactLogLine("user: bob, password: hunter")).toBe("user: bob, password: [redacted]");
+    expect(redactLogLine("GITHUB_TOKEN: abcdefgh")).toBe("GITHUB_TOKEN: [redacted]");
+    expect(redactLogLine("curl -H api-key:abcdefgh")).toBe("curl -H api-key:[redacted]");
+    expect(redactLogLine("Ocp-Apim-Subscription-Key: abcdef more")).toBe(
+      "Ocp-Apim-Subscription-Key: [redacted]",
+    );
+  });
+
+  test("keeps code-like YAML, prose and non-curl commands untouched", () => {
+    for (const text of [
+      `const SENSITIVE = ["password", "token", "secret"]`,
+      "  password: string;",
+      "  password: z.string().min(8),",
+      "password: ${{ secrets.DB_PASSWORD }}",
+      "Password: Enter it, then press OK.",
+      "api-key = loadKey()",
+      "wget -U agent:1.0 https://x",
+      "docker run -u 1000:1000 curlimages/curl",
+      "I ran curl earlier; then sort -u file:line",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
+  test("redacts review regressions for unquoted values, setter calls and curl forms", () => {
+    for (const [text, secret] of [
+      ["password: hunter2.", "hunter2"],
+      ["client_secret: abc123.defGHI", "abc123"],
+      ["password: hunter2 # must rotate", "hunter2"],
+      ["password: reset-hunter2", "reset-hunter2"],
+      ["db_password: see-hunter2", "see-hunter2"],
+      ["password: hunter2,", "hunter2"],
+      ["password: P(ssw0rd", "ssw0rd"],
+      [`form.append("password", "s3cret")`, "s3cret"],
+      [`params.set("api_key", "s3cret")`, "s3cret"],
+      [`localStorage.setItem("token", "s3cret")`, "s3cret"],
+      ["curl -u 'admin:pa;ss' https://x", "pa;ss"],
+      ["curl -u admin:pa|ss", "pa|ss"],
+      ["/usr/bin/curl -u admin:pw", "admin:pw"],
+      ["curl.exe -u admin:pw", "admin:pw"],
+    ] as const) {
+      expect(redactLogLine(text)).not.toContain(secret);
+      expect(redactLogLine(text)).toContain("[redacted]");
+    }
+    for (const text of [
+      "SORT_KEY: created_at",
+      "PRIMARY_KEY: id",
+      "MAX_TOKEN: 4096",
+      "token: 1024",
+      "const body = { password: userInput }",
+      "token: await getToken()",
+      "The token: field is documented",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
+  test("redacts re-review regressions for pair calls, skip rules and prose tails", () => {
+    for (const text of [
+      `xhr.setRequestHeader("X-API-Key", "lowercaseonly")`,
+      `res.setHeader("Authorization", "lowercaseonly")`,
+      `req.header("x-api-key", "lowercaseonly")`,
+      `["x-api-key", "lowercaseonly"]`,
+      `new Headers([["authorization", "lowercaseonly"]])`,
+      "api_key: 12345678901234567890",
+      "access_token: 9876543210",
+      "SECRET_KEY: 123456",
+      "api_key: my_secret_password",
+      "secret_key: correct_horse_battery",
+      "token: correct_horse",
+      "API_KEY: abc",
+      "AUTH_TOKEN: xyz",
+      "use password: hunterTwo to log in",
+      "db_password: hunter2 # value is documented in wiki",
+      "login with password: hunter2 which identifies you",
+      "password: hunter2 # this is required",
+      "password: must-have-1234",
+      "password: required!X9",
+      "password: click-clack99",
+      "password: header-9xQ",
+      "password: hunter(2)",
+      "password: Summer(2024)",
+    ]) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toMatch(/lowercaseonly|12345678901234567890|9876543210|my_secret_password|correct_horse|hunterTwo|hunter2|must-have-1234|required!X9|click-clack99|header-9xQ|hunter\(2\)|Summer\(2024\)/);
+    }
+    for (const text of [
+      `i18n.add("password", "Password")`,
+      `translations.set("token", "Token")`,
+      `labels.put("secret", "Secret")`,
+      "password: form.password,",
+      "token: obj.value",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+    expect(redactLogLine("C:\\Windows\\System32\\curl.exe -u admin:hunter2")).toBe(
+      "C:\\Windows\\System32\\curl.exe -u [redacted]",
+    );
+    expect(redactLogContent("curl https://x \\\n  echo -u a:b\n")).toBe(
+      "curl https://x \\\n  echo -u a:b\n",
+    );
+  });
+
+  test("keeps code, type and prose bare Authorization values untouched", () => {
+    for (const text of [
+      "fetch(url, {headers: {Authorization: mySecretVar}})",
+      "const headers = {Authorization: authHeader};",
+      "  Authorization: getAuthHeader(),",
+      "  authorization: req.headers.authorization,",
+      "  authorization: string;",
+      "Authorization: Bearer",
+      "Authorization: Basic",
+      "Authorization: None",
+      "Authorization: required",
+      "## Authorization: overview",
+      "401 Unauthorized. Authorization: missing",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+    expect(redactLogLine("Authorization: hunterTwoSecret")).toBe("Authorization: [redacted]");
+  });
+
+  test("keeps bare Authorization redaction idempotent and placeholders untouched", () => {
+    for (const text of [
+      "Authorization: [redacted]",
+      "Authorization: ${TOKEN}",
+      "-H \"Authorization: ${TOKEN}\"",
+      "-H 'Authorization: {{api_key}}'",
+      "Authorization: [hidden]",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+    expect(redactLogLine(redactLogLine("Authorization: hunterTwoSecret"))).toBe(
+      "Authorization: [redacted]",
+    );
+    expect(redactLogLine(redactLogLine("curl -H 'Authorization: hunterTwoSecret' https://x"))).toBe(
+      "curl -H 'Authorization: [redacted]' https://x",
+    );
+  });
+
+  test("redacts quoted Authorization values alongside braces and code keywords", () => {
+    for (const [text, expected] of [
+      [
+        `curl -H 'Authorization: hunterTwoSecret' -d '{"a":1}' https://x`,
+        `curl -H 'Authorization: [redacted]' -d '{"a":1}' https://x`,
+      ],
+      [
+        `curl -H 'Authorization: hunterTwoSecret' https://x | jq '{id}'`,
+        `curl -H 'Authorization: [redacted]' https://x | jq '{id}'`,
+      ],
+      [
+        `wget --header='Authorization: hunterTwoSecret' https://x/import.csv`,
+        `wget --header='Authorization: [redacted]' https://x/import.csv`,
+      ],
+      [
+        `{"level":"info","msg":"Authorization: hunterTwoSecret"}`,
+        `{"level":"info","msg":"Authorization: [redacted]"}`,
+      ],
+      [`const h = 'Authorization: hunterTwoSecret';`, `const h = 'Authorization: [redacted]';`],
+      [`export HDR='Authorization: hunterTwoSecret'`, `export HDR='Authorization: [redacted]'`],
+    ] as const) {
+      expect(redactLogLine(text)).toBe(expected);
+    }
+    const many = "Authorization: x1, ".repeat(40000);
+    const started = Date.now();
+    redactLogLine(many);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  test("redacts quoted Authorization values after apostrophes and braces", () => {
+    for (const [text, secret] of [
+      [
+        "Don't run `curl -H 'Authorization: hunterTwoSecret' -d '{\"a\":1}' https://x` in prod",
+        "hunterTwoSecret",
+      ],
+      [
+        "# don't forget: curl -H 'Authorization: hunterTwoSecret' -d '{\"a\":1}' https://x",
+        "hunterTwoSecret",
+      ],
+      ["users' export: 'Authorization: hunterTwoSecret'", "hunterTwoSecret"],
+      ["2026-12-22 INFO request {method: GET} Authorization: hunterTwoSecret", "hunterTwoSecret"],
+      ["INFO export job headers Authorization: hunterTwoSecret", "hunterTwoSecret"],
+    ] as const) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toContain(secret);
+    }
+    const colonRun = "Authorization:".repeat(8000) + "x(";
+    const started = Date.now();
+    redactLogLine(colonRun);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  test("redacts colon-joined and over-512-character Authorization values", () => {
+    const longToken = "a".repeat(602);
+    for (const [text, secret] of [
+      ["Authorization: admin:hunter2pass", "hunter2pass"],
+      ["Authorization: keyid123:hunterTwoSecret", "hunterTwoSecret"],
+      ["curl -H 'Authorization: keyid123:hunterTwoSecret' https://x", "hunterTwoSecret"],
+      [`curl -H "Authorization: user:hunterTwoSecret" https://x`, "hunterTwoSecret"],
+      [`  -H "Authorization: tenant:hunterTwoSecret" \\`, "hunterTwoSecret"],
+      ["Authorization: urn:secret:hunterTwoSecret", "hunterTwoSecret"],
+      [`Authorization: ${longToken}`, longToken],
+      [`curl -H 'Authorization: ${longToken}' https://x`, longToken],
+      ["INFO request {id: 5}, Authorization: xKm9PqLrTvWz82Ab", "xKm9PqLrTvWz82Ab"],
+    ] as const) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toContain(secret);
+    }
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";
@@ -152,6 +416,14 @@ describe("redactLogContent", () => {
     const content = "line1\nAuthorization: Bearer sk-abc\nline3\nHF_TOKEN=hf_123\n";
     expect(redactLogContent(content)).toBe(
       "line1\nAuthorization: Bearer [redacted]\nline3\nHF_TOKEN=[redacted]\n",
+    );
+  });
+  test("redacts credentials on curl continuation lines", () => {
+    expect(redactLogContent("curl https://x \\\n  -u user:pass\n")).toBe(
+      "curl https://x \\\n  -u [redacted]\n",
+    );
+    expect(redactLogContent("curl -sS \\\n  https://x -u admin:pw\n")).toBe(
+      "curl -sS \\\n  https://x -u [redacted]\n",
     );
   });
 });
@@ -193,5 +465,77 @@ describe("GET /logs/:sessionId redaction", () => {
     const raw = await Bun.file(logPath).text();
     expect(raw).toContain("sk-live-token");
     expect(raw).toContain("sk-openai-key");
+  });
+});
+
+describe("redaction regression guards", () => {
+  test("redacts header setters and APIM/apiKey/wget assignments", () => {
+    for (const text of [
+      `req.setHeader("api-key", "s3cret")`,
+      `xhr.setRequestHeader("X-Api-Key", "s3cret")`,
+      `req.header("x-api-key", "s3cret")`,
+      `Header("Ocp-Apim-Subscription-Key", "s3cret")`,
+      `with_header("api-key", "s3cret")`,
+      "Ocp-Apim-Subscription-Key=abcd1234",
+      'apiKey = "abcd1234"',
+      "$env:AZURE_API_KEY = 'abcd1234'",
+      "wget --http-password=secretpw https://x",
+    ]) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toMatch(/s3cret|abcd1234|secretpw/);
+    }
+  });
+
+  test("preserves separators, non-curl docker flags and code references", () => {
+    expect(redactLogLine("curl -u user:pw; echo ok")).toBe("curl -u [redacted]; echo ok");
+    expect(redactLogLine("curl -u user:pw && echo ok")).toBe("curl -u [redacted] && echo ok");
+    expect(redactLogLine("docker run -u 1000:1000 /usr/bin/curl -u admin:pw")).toBe(
+      "docker run -u 1000:1000 /usr/bin/curl -u [redacted]",
+    );
+    expect(redactLogLine("Password: 8 characters minimum")).toBe("Password: 8 characters minimum");
+    expect(redactLogLine("Note: password: see docs")).toBe("Note: password: see docs");
+    expect(redactLogLine("token: form.password")).toBe("token: form.password");
+  });
+
+  test("redacts round 6 proxy schemes, prose tails and split continuations", () => {
+    for (const [text, secret] of [
+      ["Proxy-Authorization: NTLM TlRMTVNTUAABAAAAB4IIogAAAAAAAAAA", "TlRMTVNTUAAB"],
+      ["Proxy-Authorization: Negotiate YIIZhunterTwoSecretAbCdEfGh1234", "YIIZhunterTwoSecret"],
+      ["Proxy-Authorization: ApiKey hunterTwoSecretValue1234", "hunterTwoSecretValue1234"],
+      ["password: hunterTwoSecret is documented", "hunterTwoSecret"],
+      ["password: Tr0ub4dor3 is listed in 1Password", "Tr0ub4dor3"],
+      ["the password: click123 and token: hunterTwoSecret are listed", "hunterTwoSecret"],
+      ["h.set?.('x-api-key','hunterTwoSecret')", "hunterTwoSecret"],
+      ["h.set<string>('x-api-key','hunterTwoSecret')", "hunterTwoSecret"],
+      ["Authorization: hunterTwoSecret", "hunterTwoSecret"],
+      ["curl https://x -u \\\nadmin:SECRETPW", "SECRETPW"],
+    ] as const) {
+      const out = redactLogContent(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toContain(secret);
+    }
+    expect(redactLogLine("Proxy-Authorization: Basic aHVudGVyOnR3bw==")).toBe(
+      "Proxy-Authorization: Basic [redacted]",
+    );
+    expect(redactLogLine("The token: field is documented")).toBe("The token: field is documented");
+    expect(redactLogContent("wget https://x \\\n--user=bob --http-password=SECRETPW")).toBe(
+      "wget https://x \\\n--user=bob --http-password=[redacted]",
+    );
+    expect(redactLogContent("curl -s \\\nlocalhost -u admin:SECRETPW")).toBe(
+      "curl -s \\\nlocalhost -u [redacted]",
+    );
+    expect(redactLogContent("curl https://x -u \\\nadmin:SECRETPW")).toBe(
+      "curl https://x -u \\\n[redacted]",
+    );
+  });
+
+  test("redacts only curl/wget JSON argv credentials", () => {
+    expect(redactLogLine(`["curl", "-u", "user:pass"]`)).toBe(`["curl", "-u", "[redacted]"]`);
+    expect(redactLogLine(`['curl', '-u', "user'x:pass"]`)).toBe(`['curl', '-u', "[redacted]"]`);
+    expect(redactLogLine(`["wget", "-U", "Agent:1"]`)).toBe(`["wget", "-U", "Agent:1"]`);
+    expect(redactLogLine(`["docker", "run", "-u", "1000:1000", "img"]`)).toBe(
+      `["docker", "run", "-u", "1000:1000", "img"]`,
+    );
   });
 });
