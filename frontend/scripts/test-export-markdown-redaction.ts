@@ -440,6 +440,27 @@ test("redacts credential-bearing custom headers", () => {
   assert.match(md, /X-Hub-Signature-256: \[redacted\]/);
 });
 
+test("redacts api-key and Azure APIM subscription key headers", () => {
+  const md = exported(
+    user("api-key: opaque-credential"),
+    user("curl -H 'api-key: opaque-credential' https://x"),
+    user("Ocp-Apim-Subscription-Key: opaque-credential"),
+    user("api-key=opaque-credential"),
+  );
+  assert.doesNotMatch(md, /opaque-credential/);
+  assert.match(md, /api-key: \[redacted\]/i);
+  assert.match(md, /Ocp-Apim-Subscription-Key: \[redacted\]/i);
+});
+
+test("keeps api-key prose untouched", () => {
+  for (const text of [
+    "Use the api-key: header with your gateway key.",
+    "Set api-key in the client config.",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
 test("keeps non-credential custom headers and API version headers untouched", () => {
   const text = "X-Api-Version: 2024-01-01";
   assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
