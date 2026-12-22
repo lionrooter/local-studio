@@ -5,11 +5,11 @@ const CREDENTIAL = String.raw`(?=[^\s;,"'\x60]*[\d=+/A-Z])` + HEADER_TOKEN;
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
 const SECRET_ENV_KEY = String.raw`(?:API_KEY|apiKey|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_KEY_BASE|_SECRET_BASE|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
-const SECRET_FIELD = String.raw`(?:authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|token|secret|secret_key|secret_key_base|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
+const SECRET_FIELD = String.raw`(?:(?:proxy-)?authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|token|secret|secret_key|secret_key_base|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
 const SECRET_ASSIGN_FIELD = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*(?:_PASSWORD|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_MASTER_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_API_TOKEN)|password|passwd|secret|secret_key|secret_key_base|client_secret|api[_-]?key|subscription[_-]?key|ocp-apim-subscription-key|token|access_token|auth_token|refresh_token|id_token|client_token|hf_token|openai_api_key|anthropic_api_key)`;
 const HYPHEN_HEADER = String.raw`(?:ocp-apim-subscription-key|x-api-key|api-key|subscription-key)`;
-const PAIR_HEADER_FIELD = String.raw`(?:authorization|proxy-authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)`;
-const HEADER_PAIR_FIELD_RE = /^(?:authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)$/i;
+const PAIR_HEADER_FIELD = String.raw`(?:(?:proxy-)?authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)`;
+const HEADER_PAIR_FIELD_RE = /^(?:(?:proxy-)?authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)$/i;
 const SECRET_FIELD_RE = new RegExp(String.raw`^` + SECRET_FIELD + `$`, "i");
 const PAIR_CALL_SETTER_RE = /^(?:set|append|setItem|add|put|update|write|create|save|setHeader|setRequestHeader|header|with_header)$/i;
 const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|subscription${SEP}key|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
@@ -243,10 +243,15 @@ const shouldRedactYamlValue = (raw: string, field: string, line: string, midLine
   if (!value || value === REDACTED) return false;
   const candidate = value.replace(/\s+#.*$/, "").trim();
   if (!candidate) return false;
+  const proseLine = line.replace(/\s+#.*$/, "").trim();
   if (TYPE_VALUE.test(candidate) || CODE_LIKE_VALUE.test(candidate)) return false;
   if (/^[a-z][A-Za-z]*(?:\.[a-z][A-Za-z]*)+[;,]?$/.test(candidate)) return false;
-  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(line)) return false;
-  if (/\b(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b/i.test(line) && !/\d/.test(candidate)) return false;
+  if (PROSE_VALUE.test(candidate) || PROSE_LINE.test(proseLine)) return false;
+  if (
+    /\b(?:is|are|was|were)\s+(?:documented|described|listed|shown|optional|required)\b/i.test(proseLine) &&
+    /^[a-z][a-z0-9_-]*$/.test(candidate)
+  )
+    return false;
   if (/^\d+$/.test(candidate) && (CONFIG_KEY_FIELD.test(field) || /^(?:token|key)$/.test(field))) return false;
   if ((SNAKE_IDENT.test(candidate) || SHORT_IDENT.test(candidate)) && isNonSecretKeyField(field)) return false;
   if (midLine && CAMEL_IDENT.test(candidate) && CODE_LINE.test(line)) return false;
@@ -328,7 +333,11 @@ const splitCommandSegments = (line: string): string[] => {
 
 const looksLikeCurlContinuation = (segment: string): boolean => {
   const text = segment.trim();
-  return text.startsWith("-") || /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
+  return (
+    text.startsWith("-") ||
+    /^["']?[a-z][a-z0-9+.-]*:\/\//i.test(text) ||
+    /^["']?\$(?:\{[^}]*\}|[A-Za-z_]\w*)(?=\s|$)/.test(text)
+  );
 };
 
 const redactCredentialValue = (match: string, prefix: string, value: string): string =>
@@ -363,7 +372,7 @@ const redactCurlCredentials = (line: string, continuedCurl: boolean): string =>
     .join("");
 
 const SECRET_PAIR_CALL =
-  /((?:^|[\s.;])[A-Za-z_$][\w$.]*\s*\(\s*)(["'\x60])([A-Za-z0-9_-]+)\2(\s*,\s*)(["'\x60])((?:\\.|(?!\5)[^\\])*)\5/gi;
+  /((?:^|[\s;])[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\(\s*)(["'\x60])([A-Za-z0-9_-]+)\2(\s*,\s*)(["'\x60])((?:\\.|(?!\5)[^\\])*)\5/gi;
 const HEADER_ARRAY_PAIR = new RegExp(
   String.raw`(\[\s*)(["'\x60])(` +
     PAIR_HEADER_FIELD +

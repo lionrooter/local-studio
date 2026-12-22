@@ -988,3 +988,20 @@ test("stays linear on adversarial repeated input", () => {
   for (const input of inputs) exported(user(input));
   assert.ok(Date.now() - started < 1000);
 });
+
+test("closes round 4 redaction gaps for continuations, prose comments and proxy auth", () => {
+  const md = exported(
+    user(`curl \\\n  "https://example.com" -u admin:SECRETPW`),
+    user("curl \\\n  $URL -u admin:SECRETPW"),
+    user("password: hunterTwoSecret # this field is required"),
+    user("the api_key: hunterTwoSecret is required"),
+    user("api_key: hunterTwoSecret # see docs"),
+    user('headers.set("Proxy-Authorization", "Basic dXNlcjpodW50ZXJUd28=")'),
+  );
+  assert.doesNotMatch(md, /SECRETPW|hunterTwoSecret|dXNlcjpodW50ZXJUd28=/);
+  assert.match(md, /"https:\/\/example\.com" -u \[redacted\]/);
+  assert.match(md, /\$URL -u \[redacted\]/);
+  assert.match(md, /password: \[redacted\]/);
+  assert.match(md, /api_key: \[redacted\]/);
+  assert.match(md, /"Proxy-Authorization", "\[redacted\]"/);
+});
