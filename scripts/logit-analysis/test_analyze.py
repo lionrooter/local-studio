@@ -1,0 +1,126 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import analyze
+import collect
+
+
+class PublicBaseUrlTests(unittest.TestCase):
+    def test_strips_userinfo_query_and_fragment(self):
+        self.assertEqual(
+            collect.public_base_url("http://user:pw@host:8000/v1?key=abc#f"),
+            "http://host:8000/v1",
+        )
+
+    def test_handles_scheme_less_userinfo(self):
+        self.assertEqual(collect.public_base_url("user:pw@host:8000/v1"), "host:8000/v1")
+
+    def test_keeps_ipv6_host(self):
+        self.assertEqual(
+            collect.public_base_url("http://user:pw@[::1]:8000/v1"),
+            "http://[::1]:8000/v1",
+        )
+
+    def test_invalid_port_does_not_raise(self):
+        self.assertEqual(collect.public_base_url("http://host:notaport/v1"), "http://host/v1")
+        self.assertEqual(collect.public_base_url("http://host:99999/v1"), "http://host/v1")
+
+
+class LoadRecordsTests(unittest.TestCase):
+    def test_counts_malformed_and_non_object_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            lines = [
+                json.dumps({"kind": "completion", "probe": "p"}),
+                "[1, 2]",
+                "null",
+                '"x"',
+                "{not json",
+            ]
+            with open(path, "w") as f:
+                f.write("\n".join(lines) + "\n")
+            records, skipped, manifests = analyze.load_records([path])
+            self.assertEqual(len(records), 1)
+            self.assertEqual(skipped, 4)
+            self.assertEqual(manifests[path], [])
+
+
+class ManifestIssuesTests(unittest.TestCase):
+    def _manifest(self, **overrides):
+        base = {
+            "kind": "manifest",
+            "schema_version": collect.MANIFEST_SCHEMA_VERSION,
+            "probe_set_sha256": collect.probe_set_sha256(),
+        }
+        base.update(overrides)
+        return base
+
+    def test_missing_manifest_per_file_is_reported(self):
+        issues = analyze.manifest_issues({"a.jsonl": [self._manifest()], "b.jsonl": []})
+        self.assertEqual(issues, ["manifest missing for b.jsonl"])
+
+    def test_pooled_mismatch_and_invalid_field_types(self):
+        issues = analyze.manifest_issues(
+            {
+                "a.jsonl": [self._manifest(schema_version=99)],
+                "b.jsonl": [self._manifest(schema_version=99)],
+            }
+        )
+        self.assertTrue(any("schema_version 99" in issue for issue in issues))
+        bad = analyze.manifest_issues(
+            {
+                "a.jsonl": [self._manifest(schema_version=["bad"])],
+                "b.jsonl": [self._manifest()],
+            }
+        )
+        self.assertTrue(any("mismatch across files" in issue for issue in bad))
+        no_hash = analyze.manifest_issues({"a.jsonl": [self._manifest()], "b.jsonl": []})
+        self.assertEqual(no_hash, ["manifest missing for b.jsonl"])
+
+    def test_reports_no_manifest_at_all(self):
+        self.assertEqual(analyze.manifest_issues({"a.jsonl": []}), ["no manifest record found"])
+
+
+class ReportTests(unittest.TestCase):
+    def test_monitor_only_and_malformed_inputs_produce_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "monitor.jsonl")
+            out = os.path.join(d, "report.html")
+            with open(path, "w") as f:
+                f.write(
+                    "\n".join(
+                        [
+                            json.dumps(
+                                {
+                                    "kind": "manifest",
+                                    "schema_version": collect.MANIFEST_SCHEMA_VERSION,
+                                    "probe_set_sha256": collect.probe_set_sha256(),
+                                }
+                            ),
+                            "[1, 2]",
+                            json.dumps({"kind": "health_vllm", "status": 200, "latency_ms": 10.0}),
+                        ]
+                    )
+                    + "\n"
+                )
+            result = subprocess.run(
+                [sys.executable, os.path.join(HERE, "analyze.py"), path, "-o", out],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(os.path.exists(out))
+            with open(out) as report:
+                self.assertIn("skipped malformed lines: 1", report.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -167,6 +167,36 @@ describe("redactLogLine", () => {
     }
   });
 
+  test("redacts mixed-quote pair calls, curl continuations and YAML list or uppercase assignments", () => {
+    expect(redactLogLine(`headers.set('x-api-key', "ab'cd")`)).toBe(
+      `headers.set('x-api-key', "[redacted]")`,
+    );
+    expect(redactLogLine('curl -u user:"pa ss" https://x')).toBe("curl -u [redacted] https://x");
+    expect(redactLogLine("- password: hunter")).toBe("- password: [redacted]");
+    expect(redactLogLine("user: bob, password: hunter")).toBe("user: bob, password: [redacted]");
+    expect(redactLogLine("GITHUB_TOKEN: abcdefgh")).toBe("GITHUB_TOKEN: [redacted]");
+    expect(redactLogLine("curl -H api-key:abcdefgh")).toBe("curl -H api-key:[redacted]");
+    expect(redactLogLine("Ocp-Apim-Subscription-Key: abcdef more")).toBe(
+      "Ocp-Apim-Subscription-Key: [redacted]",
+    );
+  });
+
+  test("keeps code-like YAML, prose and non-curl commands untouched", () => {
+    for (const text of [
+      `const SENSITIVE = ["password", "token", "secret"]`,
+      "  password: string;",
+      "  password: z.string().min(8),",
+      "password: ${{ secrets.DB_PASSWORD }}",
+      "Password: Enter it, then press OK.",
+      "api-key = loadKey()",
+      "wget -U agent:1.0 https://x",
+      "docker run -u 1000:1000 curlimages/curl",
+      "I ran curl earlier; then sort -u file:line",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";
@@ -197,6 +227,11 @@ describe("redactLogContent", () => {
     const content = "line1\nAuthorization: Bearer sk-abc\nline3\nHF_TOKEN=hf_123\n";
     expect(redactLogContent(content)).toBe(
       "line1\nAuthorization: Bearer [redacted]\nline3\nHF_TOKEN=[redacted]\n",
+    );
+  });
+  test("redacts credentials on curl continuation lines", () => {
+    expect(redactLogContent("curl https://x \\\n  -u user:pass\n")).toBe(
+      "curl https://x \\\n  -u [redacted]\n",
     );
   });
 });

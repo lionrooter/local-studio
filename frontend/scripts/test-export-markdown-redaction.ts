@@ -724,3 +724,93 @@ test("keeps paths, HF model IDs, CamelCase identifiers and dotted chains intact"
     assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
   }
 });
+
+test("redacts header pair-call values with mixed quotes and leaves code pairs untouched", () => {
+  const md = exported(
+    assistant(`headers.set('x-api-key', "ab'cd")`),
+    assistant(`const SENSITIVE = ["password", "token", "secret"];`),
+    assistant("form.get('password', '')"),
+    assistant(`t("password", "Password")`),
+  );
+  assert.doesNotMatch(md, /ab'cd/);
+  assert.match(md, /headers\.set\('x-api-key', "\[redacted\]"\)/);
+  assert.match(md, /const SENSITIVE = \["password", "token", "secret"\];/);
+  assert.match(md, /form\.get\('password', ''\)/);
+  assert.match(md, /t\("password", "Password"\)/);
+});
+
+test("redacts curl mixed-quote, continued and JSON argv credentials", () => {
+  const md = exported(
+    user('curl -u user:"pa ss" https://x'),
+    user("curl https://x \\\n  -u user:pass"),
+    user(`curl https://x \\\n  --user 'admin:SECRET'`),
+    user(`["curl", "-u", "user:pass"]`),
+  );
+  assert.doesNotMatch(md, /pa ss|user:pass|admin:SECRET/);
+  assert.match(md, /curl -u \[redacted\] https:\/\/x/);
+  assert.match(md, /\["curl", "-u", "\[redacted\]"\]/);
+});
+
+test("keeps code-like YAML and prose lines untouched while redacting secret assignments", () => {
+  for (const text of [
+    "  password: string;",
+    "    password: str",
+    "  password: z.string().min(8),",
+    "secret: true",
+    "secret: false",
+    "password: null",
+    "password: |",
+    "password: ${{ secrets.DB_PASSWORD }}",
+    "password: must be at least 8 characters",
+    "Password: Enter it, then press OK.",
+    "num_secret: 3",
+    "api-key = loadKey()",
+  ]) {
+    assert.doesNotMatch(exported(user(text)), /\[redacted\]/);
+  }
+  const md = exported(
+    user("- password: hunter"),
+    user("user: bob, password: hunter"),
+    user("api_key: abcdefgh"),
+    user("  api_key: abcdefgh"),
+    user("auth_token: abcdefgh1"),
+    user("client_token: abcdefgh"),
+    user("subscription_key: abc123"),
+    user("curl -H api-key:abcdefgh"),
+    user("Ocp-Apim-Subscription-Key: abcdef more"),
+    user("password: Correct horse battery staple"),
+    user("GITHUB_TOKEN: abcdefgh"),
+    user("NPM_TOKEN: abcdefgh"),
+    user("STRIPE_KEY: abcdefgh"),
+    user("SIGNING_KEY: abcdefgh"),
+    user("token: abc-123"),
+    user("access_token: abcdefgh"),
+  );
+  assert.doesNotMatch(md, /hunter|abcdefgh|abc123|Correct horse|abcdef more/);
+  assert.match(md, /- password: \[redacted\]/);
+  assert.match(md, /user: bob, password: \[redacted\]/);
+  assert.match(md, /api_key: \[redacted\]/);
+  assert.match(md, /GITHUB_TOKEN: \[redacted\]/);
+  assert.match(md, /token: \[redacted\]/);
+});
+
+test("keeps non-curl -u commands and wget user agents untouched", () => {
+  for (const text of [
+    "wget -U agent:1.0 https://x",
+    "I ran curl earlier; then sort -u file:line",
+    "docker run -u 1000:1000 curlimages/curl",
+    "echo curl; docker run -u 1000:1000 img",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("does not double-redact already redacted assignments and query values", () => {
+  for (const text of [
+    "password=[redacted]",
+    "api-key=[redacted]",
+    "https://x?api_key=[redacted]&x=1",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});

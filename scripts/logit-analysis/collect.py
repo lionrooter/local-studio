@@ -125,13 +125,27 @@ def git_sha() -> str | None:
 
 
 def public_base_url(base: str) -> str:
-    parts = urllib.parse.urlsplit(base)
-    host = parts.hostname or ""
-    if ":" in host:
+    text = (base or "").strip()
+    if not text:
+        return ""
+    had_scheme = "://" in text
+    if not had_scheme:
+        text = "//" + text
+    try:
+        parts = urllib.parse.urlsplit(text)
+        host = parts.hostname or ""
+        try:
+            port = parts.port
+        except ValueError:
+            port = None
+    except ValueError:
+        return ""
+    if ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    if parts.port is not None:
-        host = f"{host}:{parts.port}"
-    return urllib.parse.urlunsplit((parts.scheme, host, parts.path, "", ""))
+    if port is not None:
+        host = f"{host}:{port}"
+    result = urllib.parse.urlunsplit((parts.scheme, host, parts.path, "", ""))
+    return result if had_scheme else result.lstrip("/")
 
 
 def manifest_record(mode: str, base: str, model: str, params: dict | None = None) -> dict:

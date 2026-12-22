@@ -467,8 +467,10 @@ def build_html(agg: dict, stab: list, mon: dict, meta: dict) -> str:
     probes = agg["probes"]
     ok = sum(1 for p in probes if p["status"] == 200)
     mean_lat = statistics.mean([p["latency_ms"] for p in probes if p["latency_ms"] is not None]) if probes else 0
-    mean_H = statistics.mean([p["mean_entropy_norm"] for p in probes if p["mean_entropy_norm"] is not None])
-    mean_top1 = statistics.mean([p["mean_top1_prob"] for p in probes if p["mean_top1_prob"] is not None])
+    entropy_values = [p["mean_entropy_norm"] for p in probes if p["mean_entropy_norm"] is not None]
+    top1_values = [p["mean_top1_prob"] for p in probes if p["mean_top1_prob"] is not None]
+    mean_H = statistics.mean(entropy_values) if entropy_values else 0
+    mean_top1 = statistics.mean(top1_values) if top1_values else 0
     return (
         "<!DOCTYPE html><html><head><meta charset=utf-8>"
         f"<title>GLM-5.2 logprob report</title><style>{CSS}</style></head><body>"
@@ -551,37 +553,69 @@ def build_html(agg: dict, stab: list, mon: dict, meta: dict) -> str:
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-def load_records(paths: list[str]) -> tuple[list[dict], int]:
+def load_records(paths: list[str]) -> tuple[list[dict], int, dict[str, list[dict]]]:
     recs = []
     skipped = 0
+    manifests_by_path: dict[str, list[dict]] = {}
     for p in paths:
+        file_manifests = []
         with open(p) as f:
             for line in f:
                 line = line.strip()
-                if line:
-                    try:
-                        recs.append(json.loads(line))
-                    except json.JSONDecodeError:
-                        skipped += 1
-    return recs, skipped
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    skipped += 1
+                    continue
+                if not isinstance(rec, dict):
+                    skipped += 1
+                    continue
+                recs.append(rec)
+                if rec.get("kind") == "manifest":
+                    file_manifests.append(rec)
+        manifests_by_path[p] = file_manifests
+    return recs, skipped, manifests_by_path
 
 
-def manifest_issues(records: list[dict]) -> list[str]:
-    manifests = [r for r in records if r.get("kind") == "manifest"]
-    if not manifests:
+def _canonical(value) -> str:
+    try:
+        return json.dumps(value, sort_keys=True)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def manifest_issues(manifests_by_path: dict[str, list[dict]]) -> list[str]:
+    if not any(manifests_by_path.values()):
         return ["no manifest record found"]
     issues = []
-    schema_versions = sorted({m.get("schema_version") for m in manifests}, key=str)
-    if len(schema_versions) > 1:
-        issues.append(f"manifest schema_version mismatch across files: {schema_versions}")
-    elif schema_versions != [MANIFEST_SCHEMA_VERSION]:
-        issues.append(f"manifest schema_version {schema_versions[0]} != current {MANIFEST_SCHEMA_VERSION}")
-    hashes = sorted({m.get("probe_set_sha256") for m in manifests}, key=str)
+    schema_values = []
+    hash_values = []
+    for path, manifests in manifests_by_path.items():
+        name = os.path.basename(path)
+        if not manifests:
+            issues.append(f"manifest missing for {name}")
+            continue
+        schemas = {_canonical(m.get("schema_version")): m.get("schema_version") for m in manifests}
+        if len(schemas) > 1:
+            issues.append(f"manifest schema_version mismatch within {name}")
+        schema_values.extend(schemas.values())
+        hashes = {_canonical(m.get("probe_set_sha256")): m.get("probe_set_sha256") for m in manifests}
+        if len(hashes) > 1:
+            issues.append(f"manifest probe_set_sha256 mismatch within {name}")
+        hash_values.extend(hashes.values())
+    unique_schemas = {_canonical(v) for v in schema_values}
+    if len(unique_schemas) > 1:
+        issues.append(f"manifest schema_version mismatch across files: {sorted(unique_schemas)}")
+    elif unique_schemas and unique_schemas != {_canonical(MANIFEST_SCHEMA_VERSION)}:
+        issues.append(f"manifest schema_version {schema_values[0]} != current {MANIFEST_SCHEMA_VERSION}")
+    unique_hashes = {_canonical(v) for v in hash_values}
     current_hash = probe_set_sha256()
-    if len(hashes) > 1:
-        issues.append(f"manifest probe_set_sha256 mismatch across files: {len(hashes)} distinct values")
-    elif hashes and hashes[0] != current_hash:
-        issues.append(f"manifest probe_set_sha256 {str(hashes[0])[:12]} != current probe set {current_hash[:12]}")
+    if len(unique_hashes) > 1:
+        issues.append(f"manifest probe_set_sha256 mismatch across files: {len(unique_hashes)} distinct values")
+    elif unique_hashes and unique_hashes != {_canonical(current_hash)}:
+        issues.append(f"manifest probe_set_sha256 {str(hash_values[0])[:12]} != current probe set {current_hash[:12]}")
     return issues
 
 
@@ -593,8 +627,8 @@ def main() -> int:
     ap.add_argument("--model", default="glm-5.2")
     args = ap.parse_args()
 
-    records, skipped = load_records(args.files)
-    issues = manifest_issues(records)
+    records, skipped, manifests_by_path = load_records(args.files)
+    issues = manifest_issues(manifests_by_path)
     if skipped:
         print(f"warning: skipped {skipped} malformed JSONL line(s)")
     for issue in issues:
