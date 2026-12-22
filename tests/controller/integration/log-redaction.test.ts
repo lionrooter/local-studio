@@ -343,6 +343,30 @@ describe("redactLogLine", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  test("redacts quoted Authorization values after apostrophes and braces", () => {
+    for (const [text, secret] of [
+      [
+        "Don't run `curl -H 'Authorization: hunterTwoSecret' -d '{\"a\":1}' https://x` in prod",
+        "hunterTwoSecret",
+      ],
+      [
+        "# don't forget: curl -H 'Authorization: hunterTwoSecret' -d '{\"a\":1}' https://x",
+        "hunterTwoSecret",
+      ],
+      ["users' export: 'Authorization: hunterTwoSecret'", "hunterTwoSecret"],
+      ["2026-12-22 INFO request {method: GET} Authorization: hunterTwoSecret", "hunterTwoSecret"],
+      ["INFO export job headers Authorization: hunterTwoSecret", "hunterTwoSecret"],
+    ] as const) {
+      const out = redactLogLine(text);
+      expect(out).toContain("[redacted]");
+      expect(out).not.toContain(secret);
+    }
+    const colonRun = "Authorization:".repeat(8000) + "x(";
+    const started = Date.now();
+    redactLogLine(colonRun);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   test("preserves ordinary log context", () => {
     const errorLine =
       "RuntimeError: CUDA out of memory. Tried to allocate 3.45 GiB. GPU 0 has 5.00 GiB total";

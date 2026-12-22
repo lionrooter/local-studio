@@ -446,7 +446,7 @@ const redactSecretSetterPairs = (line: string): string => {
   );
 };
 
-const BARE_HEADER_TOKEN = String.raw`[^\s;,"'\x60(){}[\]]+`;
+const BARE_HEADER_TOKEN = String.raw`[^\s;,"'\x60(){}[\]:]{1,512}`;
 const BARE_AUTH_SCHEME =
   /^(?:bearer|basic|token|bot|digest|negotiate|ntlm|none|required|apikey|sharedkey|sharedaccesssignature|aws4-hmac-sha256|ssws|hawk)$/i;
 const BARE_AUTHORIZATION_RULE = new RegExp(
@@ -457,27 +457,15 @@ const BARE_AUTHORIZATION_RULE = new RegExp(
     String.raw`)(?=\s*(?:$|["'\x60;,#)}\]]))`,
   "g",
 );
-const advanceQuoteState = (line: string, from: number, to: number, quote: string): string => {
-  let current = quote;
-  for (let i = from; i < to; i++) {
-    const c = line[i];
-    if (current) {
-      if (c === "\\" && current !== "'") {
-        i++;
-        continue;
-      }
-      if (c === current) current = "";
-      continue;
-    }
-    if (c === '"' || c === "'" || c === "\x60") current = c;
-  }
-  return current;
+const isObjectLiteralPosition = (line: string, offset: number): boolean => {
+  let i = offset - 1;
+  while (i >= 0 && (line[i] === " " || line[i] === "\t")) i--;
+  return i < 0 || line[i] === "{" || line[i] === ",";
 };
 const shouldRedactBareAuthorization = (
   raw: string,
   line: string,
   offset: number,
-  insideQuotes: boolean,
   isHeading: boolean,
   lineHasCode: boolean,
 ): boolean => {
@@ -491,21 +479,16 @@ const shouldRedactBareAuthorization = (
     const before = line.slice(Math.max(0, offset - 128), offset).trimEnd();
     if (isHeading || /[.!?]$/.test(before) || /^[A-Za-z][A-Za-z ,.'-]*:?$/.test(before)) return false;
   }
-  if (!insideQuotes && CAMEL_IDENT.test(value) && lineHasCode) return false;
+  if (CAMEL_IDENT.test(value) && lineHasCode && isObjectLiteralPosition(line, offset)) return false;
   return true;
 };
 const redactBareAuthorization = (line: string): string => {
   const isHeading = /^[ \t]*#{1,6}[ \t]/.test(line);
   const lineHasCode = CODE_LINE.test(line);
-  let scanIndex = 0;
-  let quoteState = "";
   return line.replace(
     BARE_AUTHORIZATION_RULE,
     (match, prefix: string, value: string, offset: number, whole: string) => {
-      quoteState = advanceQuoteState(whole, scanIndex, offset, quoteState);
-      scanIndex = offset + match.length;
-      if (!shouldRedactBareAuthorization(value, whole, offset, quoteState !== "", isHeading, lineHasCode))
-        return match;
+      if (!shouldRedactBareAuthorization(value, whole, offset, isHeading, lineHasCode)) return match;
       return `${prefix}${REDACTED}`;
     },
   );

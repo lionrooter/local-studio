@@ -1096,6 +1096,17 @@ test("keeps code, type and prose bare Authorization values untouched", () => {
   const redacted = exported(user("Authorization: hunterTwoSecret"));
   assert.match(redacted, /Authorization: \[redacted\]/);
   assert.doesNotMatch(exported(user(redacted)), /\[redacted\]\]/);
+  for (const text of [
+    "Don't run `curl -H 'Authorization: hunterTwoSecret' -d '{\"a\":1}' https://x` in prod",
+    "# don't forget: curl -H 'Authorization: hunterTwoSecret' -d '{\"a\":1}' https://x",
+    "users' export: 'Authorization: hunterTwoSecret'",
+    "2026-12-22 INFO request {method: GET} Authorization: hunterTwoSecret",
+    "INFO export job headers Authorization: hunterTwoSecret",
+  ]) {
+    const out = exported(user(text));
+    assert.doesNotMatch(out, /hunterTwoSecret/);
+    assert.match(out, /Authorization: \[redacted\]/);
+  }
   for (const [text, expected] of [
     [
       `curl -H 'Authorization: hunterTwoSecret' -d '{"a":1}' https://x`,
@@ -1128,6 +1139,7 @@ test("stays linear with many quoted pairs on long single lines", () => {
     "f( 'a', 'b' )".repeat(20000),
     '{"id":"..","name":".."}'.repeat(20000),
     "Authorization: x1, ".repeat(20000),
+    "Authorization:".repeat(8000) + "x(",
   ];
   const started = Date.now();
   for (const input of inputs) exported(user(input));
