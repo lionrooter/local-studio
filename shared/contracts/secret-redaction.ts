@@ -5,14 +5,14 @@ const CREDENTIAL = String.raw`(?=[^\s;,"'\x60]*[\d=+/A-Z])` + HEADER_TOKEN;
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
 const SECRET_ENV_KEY = String.raw`(?:API_KEY|apiKey|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_KEY_BASE|_SECRET_BASE|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
-const SECRET_FIELD = String.raw`(?:(?:proxy-)?authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|token|secret|secret_key|secret_key_base|client_secret|password|hf_token|openai_api_key|anthropic_api_key)`;
+const SECRET_FIELD = String.raw`(?:(?:proxy-)?authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|oauth_token|api_token|session_token|token|secret|secret_key|secret_key_base|client_secret|password|passwd|passphrase|private_key|credentials|credential|signing_key|secret_access_key|hf_token|openai_api_key|anthropic_api_key|[A-Za-z_][A-Za-z0-9_]*(?:_SECRET_ACCESS_KEY|_PRIVATE_KEY|_API_TOKEN|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_SECRET_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_SECRET|_PASSPHRASE))`;
 const SECRET_ASSIGN_FIELD = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*(?:_PASSWORD|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_MASTER_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_API_TOKEN)|password|passwd|secret|secret_key|secret_key_base|client_secret|api[_-]?key|subscription[_-]?key|ocp-apim-subscription-key|token|access_token|auth_token|refresh_token|id_token|client_token|hf_token|openai_api_key|anthropic_api_key)`;
 const HYPHEN_HEADER = String.raw`(?:ocp-apim-subscription-key|x-api-key|api-key|subscription-key)`;
 const PAIR_HEADER_FIELD = String.raw`(?:(?:proxy-)?authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)`;
 const HEADER_PAIR_FIELD_RE = /^(?:(?:proxy-)?authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)$/i;
 const SECRET_FIELD_RE = new RegExp(String.raw`^` + SECRET_FIELD + `$`, "i");
 const PAIR_CALL_SETTER_RE = /^(?:set|append|setItem|add|put|update|write|create|save|setHeader|setRequestHeader|header|with_header)$/i;
-const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id)${SEP}token|token|key|(?:client${SEP})?secret|password|subscription${SEP}key|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
+const SECRET_QUERY = String.raw`(?:api${SEP}?key|(?:access|auth|hf|refresh|id|oauth|api|session)${SEP}?token|token|key|(?:access|secret|private|client|master|signing)${SEP}key|(?:client${SEP})?secret|password|subscription${SEP}key|sig|signature|(?:openai|anthropic)${SEP}api${SEP}key|X-Amz-(?:Signature|Security-Token|Credential)|X-Goog-(?:Signature|Credential)|session_?id|jsessionid|phpsessid|samlresponse)`;
 const SECRET_FORM = String.raw`(?:api[_-]?key|(?:access|refresh|id)_token|client_secret|password)`;
 const SECRET_FLAG = String.raw`(?:api-key|apikey|api_token|auth-token|access-token|hf-token|token|secret|client-secret|password)`;
 const caseless = (word: string): string =>
@@ -36,6 +36,16 @@ const YAML_SECRET_LINE = new RegExp(
 const YAML_ENV_SECRET_LINE = new RegExp(
   String.raw`^([ \t]*(?:-\s+)?[A-Z][A-Z0-9_]*(?:_TOKEN|_KEY|_SECRET|_PASSWORD|_API_KEY|_KEY_BASE|_SECRET_BASE)\s*:\s*)(.+)$`,
 );
+const YAML_BLOCK_FIELD = String.raw`(?:` + YAML_SECRET_FIELD + String.raw`|[A-Z][A-Z0-9_]*(?:_TOKEN|_KEY|_SECRET|_PASSWORD|_API_KEY|_KEY_BASE|_SECRET_BASE))`;
+const YAML_BLOCK_OPEN = new RegExp(
+  String.raw`^([ \t]*(?:-\s+)?` + YAML_BLOCK_FIELD + String.raw`\s*:\s*)([|>][+-]?[0-9]?)\s*(?:#.*)?$`,
+  "i",
+);
+const blockScalarIndent = (line: string): number | null => {
+  const match = YAML_BLOCK_OPEN.exec(line);
+  if (!match) return null;
+  return (match[1] ?? "").match(/^[ \t]*/)?.[0].length ?? 0;
+};
 const TYPE_VALUE =
   /^(?:string|str|number|int|integer|float|double|bool|boolean|null|nil|undefined|none|any|object|unknown|void|never|required|optional|true|false|yes|no|\||>|>-|\|-|\$\{.*\}|\{\{.*\}\}|<[^>]+>)\s*[;,]?$/i;
 const CODE_LIKE_VALUE =
@@ -229,6 +239,10 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     REDACTED,
   ],
   [/(?<![A-Za-z0-9])apify_api_[A-Za-z0-9]{20,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])dckr_pat_[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])nfp_[A-Za-z0-9]{20,}(?![A-Za-z0-9])/g, REDACTED],
+  [/(?<![A-Za-z0-9])GOCSPX-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, REDACTED],
+  [/(?<![A-Za-z0-9])sq0(?:atp|csp)-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, REDACTED],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
   [
     /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*|private-token)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+/gim,
@@ -532,13 +546,27 @@ export const redactSecretLine = (line: string): string => redactLine(line, false
 export const redactSecrets = (content: string): string => {
   let continuedCurl = false;
   let pendingFlag: string | null = null;
+  let blockIndent: number | null = null;
   return content
     .replace(PEM_BLOCK, REDACTED)
     .split(/(\r?\n)/)
     .map((part, index) => {
       if (index % 2 === 1) return part;
+      if (blockIndent !== null) {
+        if (!part.trim()) return part;
+        const indent = part.match(/^[ \t]*/)?.[0].length ?? 0;
+        if (indent > blockIndent) return `${part.slice(0, indent)}${REDACTED}`;
+        blockIndent = null;
+      }
       const prepared = pendingFlag ? redactPendingCredential(part, pendingFlag) : part;
       const redacted = redactLine(prepared, continuedCurl);
+      const opened = blockScalarIndent(redacted);
+      if (opened !== null) {
+        blockIndent = opened;
+        continuedCurl = false;
+        pendingFlag = null;
+        return redacted;
+      }
       const continues = /\\\s*$/.test(part);
       const hasCommand = CURL_COMMAND.test(part) || WGET_COMMAND.test(part);
       continuedCurl = continues && (continuedCurl || hasCommand);
