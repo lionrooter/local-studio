@@ -538,4 +538,43 @@ describe("redaction regression guards", () => {
       `["docker", "run", "-u", "1000:1000", "img"]`,
     );
   });
+
+  test("redacts multiline YAML secret blocks and quoted secret fields", () => {
+    const block = redactLogContent(
+      "private_key: |\n  MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n  abcdefghijklmnop\nnext: ok\n",
+    );
+    expect(block).toBe("private_key: |\n  [redacted]\n  [redacted]\nnext: ok\n");
+    const folded = redactLogContent("token: >\n  supersecrettokenvalue123\n");
+    expect(folded).toBe("token: >\n  [redacted]\n");
+    for (const text of [
+      '{"private_key": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"}',
+      '{"passphrase": "hunter2secret"}',
+      '{"credentials": "abcdef123456"}',
+      '{"api_token": "abcdef123456"}',
+      '{"aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}',
+      '{"signing_key": "abcdef123456"}',
+    ]) {
+      expect(redactLogLine(text)).toContain("[redacted]");
+      expect(redactLogLine(text)).not.toMatch(/MIIEvQ|hunter2secret|abcdef123456|wJalrXUtnFEMI/);
+    }
+    expect(redactLogLine('{"reset_password":"Send email"}')).toBe(
+      '{"reset_password":"Send email"}',
+    );
+  });
+
+  test("redacts extended query params and provider token shapes", () => {
+    const token = (...parts: string[]) => parts.join("");
+    for (const [text, secret] of [
+      ["https://x.test/cb?oauth_token=abc123secretvalue&x=1", "abc123secretvalue"],
+      ["https://x.test/a?api_token=abc123secretvalue", "abc123secretvalue"],
+      ["https://x.test/a?access_key=abc123secretvalue", "abc123secretvalue"],
+      [token("dckr", "_pat_", "abcdefghijklmnopqrstuvwxyz123456"), "dckr_pat_"],
+      [token("nf", "p_", "abcdefghijklmnopqrstuvwxyz1234567890"), "nfp_"],
+      [token("GOCS", "PX-", "abcdefghijklmnopqrstuvwxyz1234"), "GOCSPX-"],
+      [token("sq0", "atp-", "abcdefghijklmnopqrstuv"), "sq0atp-"],
+    ] as const) {
+      expect(redactLogLine(text)).not.toContain(secret);
+      expect(redactLogLine(text)).toContain("[redacted]");
+    }
+  });
 });

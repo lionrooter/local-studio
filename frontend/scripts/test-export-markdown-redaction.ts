@@ -1147,6 +1147,39 @@ test("keeps code, type and prose bare Authorization values untouched", () => {
   }
 });
 
+test("redacts YAML block secrets, extended query params and quoted secret fields", () => {
+  const md = exported(
+    user(
+      "private_key: |\n  MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n  abcdefghijklmnop\nnext: ok",
+    ),
+    user("token: >\n  supersecrettokenvalue123"),
+    user("https://x.test/cb?oauth_token=abc123secretvalue&api_token=def456secretvalue"),
+    user("https://x.test/a?access_key=ghi789secretvalue"),
+    user('{"private_key": "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7"}'),
+    user('{"passphrase": "hunter2secret", "credentials": "abcdef123456"}'),
+    user(
+      '{"api_token": "abcdef123456", "aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}',
+    ),
+  );
+  assert.doesNotMatch(
+    md,
+    /MIIEvQ|abcdefghijklmnop|supersecrettokenvalue123|abc123secretvalue|def456secretvalue|ghi789secretvalue|hunter2secret|abcdef123456|wJalrXUtnFEMI/,
+  );
+  assert.match(md, /private_key: \|\n  \[redacted\]\n  \[redacted\]\nnext: ok/);
+  assert.match(md, /token: >\n  \[redacted\]/);
+  assert.match(md, /oauth_token=\[redacted\]&api_token=\[redacted\]/);
+});
+
+test("redacts Docker, Netlify, Google OAuth and Square provider tokens", () => {
+  const md = exported(
+    user(`docker ${join("dckr", "_pat_", "abcdefghijklmnopqrstuvwxyz123456")}`),
+    user(`netlify ${join("nf", "p_", "abcdefghijklmnopqrstuvwxyz1234567890")}`),
+    user(`google ${join("GOCS", "PX-", "abcdefghijklmnopqrstuvwxyz1234")}`),
+    user(`square ${join("sq0", "atp-", "abcdefghijklmnopqrstuv")}`),
+  );
+  assert.doesNotMatch(md, /dckr_pat_|nfp_|GOCSPX-|sq0atp-/);
+});
+
 test("stays linear with many quoted pairs on long single lines", () => {
   const pairs = Array.from({ length: 2000 }, (_, i) => `('token','v${i}')`).join(" ");
   const inputs = [
