@@ -1198,6 +1198,31 @@ test("redacts CLI password flags, standalone password env vars and inline token 
   assert.match(md, /x-auth-token: \[redacted\]/);
 });
 
+test("redacts additional provider token shapes from the eval hygiene audit", () => {
+  const md = exported(
+    user(`replicate ${join("r8_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
+    user(`figma ${join("figd_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
+    user(
+      `terraform ${join("atlasv1.", "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")}`,
+    ),
+    user(`pulumi ${join("pul-", "0123456789abcdef".repeat(2), "01234567")}`),
+    user(`onepassword ${join("ops_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
+    user(`mailgun ${join("key-", "0123456789abcdef".repeat(2))}`),
+    user(`resend ${join("re_", "abcdefghijklmnopqrstuvwxyz012345")}`),
+    user(`brevo ${join("xkeysib-", "0123456789abcdef".repeat(4), "-", "abcdefghijklmnop")}`),
+    user(`tailscale ${join("tskey-auth-", "abcdefghijklmnopqrstuvwxyz012345")}`),
+    user(`grafana ${join("glc_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
+    user(`alibaba ${join("LTAI", "abcdefghijklmnopqrst")}`),
+    user(`google-refresh ${join("1//0", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
+    user(`age ${join("AGE-SECRET-KEY-1", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(2))}`),
+    user(`doppler-service ${join("dp.st.", "abcdefghijklmnopqrstuvwxyz0123456789ABCD")}`),
+  );
+  assert.doesNotMatch(
+    md,
+    /r8_abcdef|figd_abcdef|atlasv1\.abcdef|pul-0123|ops_abcdef|key-0123|re_abcdef|xkeysib-|tskey-auth-|glc_abcdef|LTAIabcdef|1\/\/0abcdef|AGE-SECRET-KEY-1|dp\.st\.abcdef/,
+  );
+});
+
 test("stays linear with many quoted pairs on long single lines", () => {
   const pairs = Array.from({ length: 2000 }, (_, i) => `('token','v${i}')`).join(" ");
   const inputs = [

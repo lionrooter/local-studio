@@ -604,6 +604,29 @@ describe("redaction regression guards", () => {
     expect(redactLogLine("mysql -u root -p appdb")).toBe("mysql -u root -p appdb");
   });
 
+  test("redacts additional provider token shapes from the eval hygiene audit", () => {
+    const token = (...parts: string[]) => parts.join("");
+    for (const [text, secret] of [
+      [token("r8_", "abcdefghijklmnopqrstuvwxyz0123456789"), "r8_abcdef"],
+      [token("figd_", "abcdefghijklmnopqrstuvwxyz0123456789"), "figd_abcdef"],
+      [token("atlasv1.", "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), "atlasv1.abcdef"],
+      [token("pul-", "0123456789abcdef".repeat(2), "01234567"), "pul-0123"],
+      [token("ops_", "abcdefghijklmnopqrstuvwxyz0123456789"), "ops_abcdef"],
+      [token("key-", "0123456789abcdef".repeat(2)), "key-0123"],
+      [token("re_", "abcdefghijklmnopqrstuvwxyz012345"), "re_abcdef"],
+      [token("xkeysib-", "0123456789abcdef".repeat(4), "-", "abcdefghijklmnop"), "xkeysib-"],
+      [token("tskey-auth-", "abcdefghijklmnopqrstuvwxyz012345"), "tskey-auth-"],
+      [token("glc_", "abcdefghijklmnopqrstuvwxyz0123456789"), "glc_abcdef"],
+      [token("LTAI", "abcdefghijklmnopqrst"), "LTAIabcdef"],
+      [token("1//0", "abcdefghijklmnopqrstuvwxyz0123456789"), "1//0abcdef"],
+      [token("AGE-SECRET-KEY-1", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(2)), "AGE-SECRET-KEY-1"],
+      [token("dp.st.", "abcdefghijklmnopqrstuvwxyz0123456789ABCD"), "dp.st.abcdef"],
+    ] as const) {
+      expect(redactLogLine(text)).not.toContain(secret);
+      expect(redactLogLine(text)).toContain("[redacted]");
+    }
+  });
+
   test("redacts inline x-*-token headers in -H arguments", () => {
     expect(redactLogLine("curl -H 'x-auth-token: abc123secret' https://x.test")).toBe(
       "curl -H 'x-auth-token: [redacted]' https://x.test",
