@@ -4,7 +4,7 @@ const HEADER_TOKEN = String.raw`[^\s;,"'\x60]+`;
 const CREDENTIAL = String.raw`(?=[^\s;,"'\x60]*[\d=+/A-Z])` + HEADER_TOKEN;
 const VALUE = String.raw`(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|` + TOKEN + ")";
 const SEP = String.raw`(?:[_-]|%5[Ff]|%2[Dd])`;
-const SECRET_ENV_KEY = String.raw`(?:API_KEY|apiKey|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_KEY_BASE|_SECRET_BASE|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
+const SECRET_ENV_KEY = String.raw`(?:API_KEY|apiKey|Pwd|AccountKey|SharedAccessKey|PASSWORD|PASSWD|PASSPHRASE|SECRET|PGPASSWORD|SSHPASS|REDISCLI_AUTH|[A-Za-z_][A-Za-z0-9_]*(?:_API_KEY|_KEY_BASE|_SECRET_BASE|_TOKEN|_SECRET|_KEY|_PASSWORD|_PASSWD|_PASSPHRASE|_PASS|_PWD|_CREDENTIALS?))`;
 const SECRET_FIELD = String.raw`(?:(?:proxy-)?authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|oauth_token|api_token|session_token|token|secret|secret_key|secret_key_base|client_secret|password|passwd|passphrase|private_key|credentials|credential|signing_key|secret_access_key|hf_token|openai_api_key|anthropic_api_key|[A-Za-z_][A-Za-z0-9_]*(?:_SECRET_ACCESS_KEY|_PRIVATE_KEY|_API_TOKEN|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_SECRET_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_SECRET|_PASSPHRASE))`;
 const SECRET_ASSIGN_FIELD = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*(?:_PASSWORD|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_MASTER_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_API_TOKEN)|password|passwd|secret|secret_key|secret_key_base|client_secret|api[_-]?key|subscription[_-]?key|ocp-apim-subscription-key|token|access_token|auth_token|refresh_token|id_token|client_token|hf_token|openai_api_key|anthropic_api_key)`;
 const HYPHEN_HEADER = String.raw`(?:ocp-apim-subscription-key|x-api-key|api-key|subscription-key)`;
@@ -173,12 +173,42 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     new RegExp(
-      String.raw`((?:^|\s)-H\s+["']?(?:api[_-]?key|ocp-apim-subscription-key|subscription[_-]?key|x-api-key)\s*:\s*)[^\s"']+`,
+      String.raw`((?:^|\s)-H\s+["']?(?:api[_-]?key|ocp-apim-subscription-key|subscription[_-]?key|x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*)\s*:\s*)[^\s"']+`,
       "gi",
     ),
     `$1${REDACTED}`,
   ],
   [new RegExp(String.raw`((?:^|\s)--` + SECRET_FLAG + String.raw`)(\s+|=)` + VALUE, "gi"), `$1$2${REDACTED}`],
+  [
+    new RegExp(
+      String.raw`((?:^|[\s;&|(\x60"'])sshpass\b[^\r\n;&|]*?\s-p(?:\s+|=))` + QUOTED_OR_BARE,
+      "gi",
+    ),
+    `$1${REDACTED}`,
+  ],
+  [
+    new RegExp(
+      String.raw`((?:^|[\s;&|(\x60"'])redis-cli\b[^\r\n;&|]*?\s(?:-a|--pass)(?:\s+|=))` + QUOTED_OR_BARE,
+      "gi",
+    ),
+    `$1${REDACTED}`,
+  ],
+  [
+    new RegExp(
+      String.raw`((?:^|[\s;&|(\x60"'])(?:docker|podman|buildah|skopeo)\s+login\b[^\r\n;&|]*?\s-p(?:\s+|=))` +
+        QUOTED_OR_BARE,
+      "gi",
+    ),
+    `$1${REDACTED}`,
+  ],
+  [
+    new RegExp(
+      String.raw`((?:^|[\s;&|(\x60"'])(?:mysql|mysqldump|mariadb|mysqladmin)\b[^\r\n;&|]*?\s-p(?=\S))` +
+        String.raw`([^\s;&|"']+)`,
+      "gi",
+    ),
+    `$1${REDACTED}`,
+  ],
   [
     new RegExp(String.raw`([?&]` + SECRET_QUERY + "=)(?!\\[redacted\\])" + QUERY_VALUE, "gi"),
     `$1${REDACTED}`,

@@ -1180,6 +1180,24 @@ test("redacts Docker, Netlify, Google OAuth and Square provider tokens", () => {
   assert.doesNotMatch(md, /dckr_pat_|nfp_|GOCSPX-|sq0atp-/);
 });
 
+test("redacts CLI password flags, standalone password env vars and inline token headers", () => {
+  const md = exported(
+    user("PGPASSWORD=hunter2 psql -h db.internal"),
+    user("SSHPASS=secretpass sshpass -e ssh host"),
+    user("REDISCLI_AUTH=redispass redis-cli ping"),
+    user("sshpass -p hunter2 ssh user@host"),
+    user("redis-cli -a hunter2 ping"),
+    user("docker login -u me -p hunter2 registry.test"),
+    user("mysql -u root -phunter2 appdb"),
+    user("curl -H 'x-auth-token: abc123secret' https://x.test"),
+  );
+  assert.doesNotMatch(md, /hunter2|secretpass|redispass|abc123secret/);
+  assert.match(md, /PGPASSWORD=\[redacted\]/);
+  assert.match(md, /sshpass -p \[redacted\] ssh user@host/);
+  assert.match(md, /mysql -u root -p\[redacted\] appdb/);
+  assert.match(md, /x-auth-token: \[redacted\]/);
+});
+
 test("stays linear with many quoted pairs on long single lines", () => {
   const pairs = Array.from({ length: 2000 }, (_, i) => `('token','v${i}')`).join(" ");
   const inputs = [
