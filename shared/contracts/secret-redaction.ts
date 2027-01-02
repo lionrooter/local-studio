@@ -8,6 +8,9 @@ const SECRET_ENV_KEY = String.raw`(?:API_KEY|apiKey|Pwd|AccountKey|SharedAccessK
 const SECRET_FIELD = String.raw`(?:(?:proxy-)?authorization|api[_-]?key|x-api-key|ocp-apim-subscription-key|subscription[_-]?key|auth_token|access_token|refresh_token|id_token|oauth_token|api_token|session_token|token|secret|secret_key|secret_key_base|client_secret|password|passwd|passphrase|private_key|credentials|credential|signing_key|secret_access_key|hf_token|openai_api_key|anthropic_api_key|[A-Za-z_][A-Za-z0-9_]*(?:_SECRET_ACCESS_KEY|_PRIVATE_KEY|_API_TOKEN|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_SECRET_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_SECRET|_PASSPHRASE))`;
 const SECRET_ASSIGN_FIELD = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*(?:_PASSWORD|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_MASTER_KEY|_KEY_BASE|_SECRET_BASE|_API_KEY|_ACCESS_TOKEN|_AUTH_TOKEN|_REFRESH_TOKEN|_SESSION_TOKEN|_ID_TOKEN|_API_TOKEN)|password|passwd|secret|secret_key|secret_key_base|client_secret|api[_-]?key|subscription[_-]?key|ocp-apim-subscription-key|token|access_token|auth_token|refresh_token|id_token|client_token|hf_token|openai_api_key|anthropic_api_key)`;
 const HYPHEN_HEADER = String.raw`(?:ocp-apim-subscription-key|x-api-key|api-key|subscription-key)`;
+const NON_SECRET_HEADER_PREFIX = String.raw`(?!x-(?:request|idempotency|dedupe|sort|cache|tracking|correlation|trace|primary|foreign|partition|routing|shard|storage|index|lookup|group)-)`;
+const CUSTOM_SECRET_HEADER_NAME = String.raw`(?:private-token|` + NON_SECRET_HEADER_PREFIX + String.raw`x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-(?:[0-9]+|v[0-9]+|sha[0-9]+))?)`;
+const CURL_SECRET_HEADER_NAME = String.raw`(?:api[_-]?key|ocp-apim-subscription-key|subscription[_-]?key|` + CUSTOM_SECRET_HEADER_NAME + `)`;
 const PAIR_HEADER_FIELD = String.raw`(?:(?:proxy-)?authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)`;
 const HEADER_PAIR_FIELD_RE = /^(?:(?:proxy-)?authorization|x-api-key|api-key|ocp-apim-subscription-key|subscription[_-]?key)$/i;
 const SECRET_FIELD_RE = new RegExp(String.raw`^` + SECRET_FIELD + `$`, "i");
@@ -173,42 +176,12 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     new RegExp(
-      String.raw`((?:^|\s)-H\s+["']?(?:api[_-]?key|ocp-apim-subscription-key|subscription[_-]?key|x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*)\s*:\s*)[^\s"']+`,
+      String.raw`((?:^|\s)-H\s+["']?` + CURL_SECRET_HEADER_NAME + String.raw`\s*:\s*)[^\s"']+`,
       "gi",
     ),
     `$1${REDACTED}`,
   ],
   [new RegExp(String.raw`((?:^|\s)--` + SECRET_FLAG + String.raw`)(\s+|=)` + VALUE, "gi"), `$1$2${REDACTED}`],
-  [
-    new RegExp(
-      String.raw`((?:^|[\s;&|(\x60"'])sshpass\b[^\r\n;&|]*?\s-p(?:\s+|=))` + QUOTED_OR_BARE,
-      "gi",
-    ),
-    `$1${REDACTED}`,
-  ],
-  [
-    new RegExp(
-      String.raw`((?:^|[\s;&|(\x60"'])redis-cli\b[^\r\n;&|]*?\s(?:-a|--pass)(?:\s+|=))` + QUOTED_OR_BARE,
-      "gi",
-    ),
-    `$1${REDACTED}`,
-  ],
-  [
-    new RegExp(
-      String.raw`((?:^|[\s;&|(\x60"'])(?:docker|podman|buildah|skopeo)\s+login\b[^\r\n;&|]*?\s-p(?:\s+|=))` +
-        QUOTED_OR_BARE,
-      "gi",
-    ),
-    `$1${REDACTED}`,
-  ],
-  [
-    new RegExp(
-      String.raw`((?:^|[\s;&|(\x60"'])(?:mysql|mysqldump|mariadb|mysqladmin)\b[^\r\n;&|]*?\s-p(?=\S))` +
-        String.raw`([^\s;&|"']+)`,
-      "gi",
-    ),
-    `$1${REDACTED}`,
-  ],
   [
     new RegExp(String.raw`([?&]` + SECRET_QUERY + "=)(?!\\[redacted\\])" + QUERY_VALUE, "gi"),
     `$1${REDACTED}`,
@@ -253,14 +226,8 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])figd_[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/g, REDACTED],
   [/(?<![A-Za-z0-9])atlasv1\.[A-Za-z0-9._-]{40,}(?![A-Za-z0-9._-])/g, REDACTED],
   [/(?<![A-Za-z0-9])pul-[a-f0-9]{40}(?![A-Za-z0-9])/g, REDACTED],
-  [/(?<![A-Za-z0-9])ops_[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/g, REDACTED],
-  [/(?<![A-Za-z0-9])key-[a-f0-9]{32}(?![A-Za-z0-9])/g, REDACTED],
-  [/(?<![A-Za-z0-9])re_[A-Za-z0-9]{24,}(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9])xkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9])tskey-(?:auth|api|client)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, REDACTED],
-  [/(?<![A-Za-z0-9])glc_[A-Za-z0-9_+/=-]{30,}(?![A-Za-z0-9_+/=-])/g, REDACTED],
-  [/(?<![A-Za-z0-9])LTAI[A-Za-z0-9]{16,24}(?![A-Za-z0-9])/g, REDACTED],
-  [/(?<![A-Za-z0-9])1\/\/[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])/g, REDACTED],
   [/(?<![A-Za-z0-9])AGE-SECRET-KEY-1[0-9A-Z]{50,}(?![A-Za-z0-9])/g, REDACTED],
   [/(?<![A-Za-z0-9])\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g, REDACTED],
   [/(?<![A-Za-z0-9])pplx-[A-Za-z0-9]{32,}(?![A-Za-z0-9])/g, REDACTED],
@@ -288,7 +255,10 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![A-Za-z0-9])sq0(?:atp|csp)-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/g, REDACTED],
   [/(?:https?:\/\/)(?:[\w.-]+\.)?(?:discord(?:app)?\.com\/api\/webhooks|hooks\.slack\.com\/(?:services|workflows))\/[^\s"'<>`]+/gi, REDACTED],
   [
-    /^([ \t]*(?:\*\*)?(?:proxy-)?(?:x-(?:[a-z0-9]+-)*(?:token|key|secret|auth|signature)(?:-[a-z0-9]+)*|private-token)(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+/gim,
+    new RegExp(
+      String.raw`^([ \t]*(?:\*\*)?(?:proxy-)?` + CUSTOM_SECRET_HEADER_NAME + String.raw`(?:\*\*)?[ \t]*:(?:\*\*)?[ \t]*)[^\r\n]+`,
+      "gim",
+    ),
     `$1${REDACTED}`,
   ],
   [/^([ \t]*(?:set-)?cookie[ \t]*:[ \t]*)[^\r\n]+/gim, `$1${REDACTED}`],
@@ -559,15 +529,110 @@ const redactBareAuthorization = (line: string): string => {
   );
 };
 
+const SHORT_PREFIX_CANDIDATE =
+  /(?<![A-Za-z0-9])(?:ops_[A-Za-z0-9_-]+|re_[A-Za-z0-9]+|glc_[A-Za-z0-9_+/=-]+|key-[a-f0-9]+|LTAI[A-Za-z0-9]+|1\/\/[A-Za-z0-9_-]+)(?![A-Za-z0-9_-])/g;
+const hasDigit = (value: string): boolean => /[0-9]/.test(value);
+const hasUpper = (value: string): boolean => /[A-Z]/.test(value);
+const isShortPrefixSecret = (candidate: string): boolean => {
+  if (candidate.startsWith("ops_")) {
+    const body = candidate.slice(4);
+    return body.length >= 40 && hasDigit(body) && (hasUpper(body) || !body.includes("_"));
+  }
+  if (candidate.startsWith("re_")) {
+    const body = candidate.slice(3);
+    return body.length >= 32 && hasDigit(body);
+  }
+  if (candidate.startsWith("glc_")) {
+    const body = candidate.slice(4);
+    return body.length >= 32 && hasDigit(body) && (hasUpper(body) || !body.includes("_"));
+  }
+  if (candidate.startsWith("key-")) {
+    const body = candidate.slice(4);
+    return body.length === 32 && /[a-f]/.test(body) && hasDigit(body);
+  }
+  if (candidate.startsWith("LTAI")) {
+    const body = candidate.slice(4);
+    return body.length >= 16 && body.length <= 24 && hasDigit(body) && hasUpper(body);
+  }
+  if (candidate.startsWith("1//")) {
+    const body = candidate.slice(3);
+    return body.startsWith("0") && body.length >= 35 && hasDigit(body);
+  }
+  return false;
+};
+const redactShortPrefixTokens = (line: string): string =>
+  line.replace(SHORT_PREFIX_CANDIDATE, (candidate) =>
+    isShortPrefixSecret(candidate) ? REDACTED : candidate,
+  );
+
+const CLI_PASSWORD_COMMAND =
+  /(?:^|[\s;&|(\x60"'])(?:(sshpass|redis-cli|mysql|mysqldump|mariadb|mysqladmin)\b|(?:docker|podman|buildah|skopeo)\s+login\b)/i;
+const CLI_TOKEN = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\S+|\s+/g;
+const redactCliToken = (
+  kind: string,
+  token: string,
+): { token: string; redactNext: boolean } => {
+  if (/^\s+$/.test(token)) return { token, redactNext: false };
+  if (kind === "sshpass") {
+    if (token === "-p") return { token, redactNext: true };
+    if (token.startsWith("-p=") && token.length > 3) return { token: `-p=${REDACTED}`, redactNext: false };
+    if (token.startsWith("-p") && token.length > 2 && !token.startsWith("--"))
+      return { token: `-p${REDACTED}`, redactNext: false };
+  }
+  if (kind === "redis") {
+    if (token === "-a" || token === "--pass") return { token, redactNext: true };
+    if (token.startsWith("--pass=")) return { token: `--pass=${REDACTED}`, redactNext: false };
+    if (token.startsWith("-a") && token.length > 2 && !token.startsWith("--"))
+      return { token: `-a${REDACTED}`, redactNext: false };
+  }
+  if (kind === "login") {
+    if (token === "-p" || token === "--password") return { token, redactNext: true };
+    if (token.startsWith("--password=")) return { token: `--password=${REDACTED}`, redactNext: false };
+    if (token.startsWith("-p") && token.length > 2 && !token.startsWith("--"))
+      return { token: `-p${REDACTED}`, redactNext: false };
+  }
+  if (kind === "mysql") {
+    if (token.startsWith("-p=") && token.length > 3) return { token: `-p=${REDACTED}`, redactNext: false };
+    if (token.startsWith("-p") && token.length > 2 && !token.startsWith("--"))
+      return { token: `-p${REDACTED}`, redactNext: false };
+  }
+  return { token, redactNext: false };
+};
+const redactCliPasswordSegment = (segment: string): string => {
+  const command = CLI_PASSWORD_COMMAND.exec(segment);
+  if (!command) return segment;
+  const rawKind = (command[1] ?? "").toLowerCase();
+  const kind =
+    rawKind === "sshpass" ? "sshpass" : rawKind === "redis-cli" ? "redis" : rawKind ? "mysql" : "login";
+  const tailStart = command.index + command[0].length;
+  const tail = segment.slice(tailStart);
+  let pending = false;
+  const redactedTail = tail.replace(CLI_TOKEN, (token) => {
+    if (pending) {
+      if (/^\s+$/.test(token)) return token;
+      pending = false;
+      return REDACTED;
+    }
+    const result = redactCliToken(kind, token);
+    pending = result.redactNext;
+    return result.token;
+  });
+  return segment.slice(0, tailStart) + redactedTail;
+};
+const redactCliPasswordFlags = (line: string): string =>
+  splitCommandSegments(line).map(redactCliPasswordSegment).join("");
+
 const redactLine = (line: string, continuedCurl: boolean): string => {
   const curled = redactCurlCredentials(line, continuedCurl);
-  const paired = redactSecretSetterPairs(curled);
+  const flagged = redactCliPasswordFlags(curled);
+  const paired = redactSecretSetterPairs(flagged);
   const start = redactLineStartSecret(paired);
   const assigned = start.matched ? start.line : redactMidLineSecret(start.line);
   const authorized = redactBareAuthorization(assigned);
+  const prefixed = redactShortPrefixTokens(authorized);
   return SECRET_RULES.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    authorized,
+    prefixed,
   );
 };
 

@@ -611,13 +611,13 @@ describe("redaction regression guards", () => {
       [token("figd_", "abcdefghijklmnopqrstuvwxyz0123456789"), "figd_abcdef"],
       [token("atlasv1.", "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), "atlasv1.abcdef"],
       [token("pul-", "0123456789abcdef".repeat(2), "01234567"), "pul-0123"],
-      [token("ops_", "abcdefghijklmnopqrstuvwxyz0123456789"), "ops_abcdef"],
+      [token("ops_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd"), "ops_AbCd"],
       [token("key-", "0123456789abcdef".repeat(2)), "key-0123"],
-      [token("re_", "abcdefghijklmnopqrstuvwxyz012345"), "re_abcdef"],
+      [token("re_", "AbCdEfGhIjKlMnOpQrStUvWxYz012345"), "re_AbCd"],
       [token("xkeysib-", "0123456789abcdef".repeat(4), "-", "abcdefghijklmnop"), "xkeysib-"],
       [token("tskey-auth-", "abcdefghijklmnopqrstuvwxyz012345"), "tskey-auth-"],
-      [token("glc_", "abcdefghijklmnopqrstuvwxyz0123456789"), "glc_abcdef"],
-      [token("LTAI", "abcdefghijklmnopqrst"), "LTAIabcdef"],
+      [token("glc_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"), "glc_AbCd"],
+      [token("LTAI", "5tAbCdEfGhIjKlMnOpQr"), "LTAI5tAbCd"],
       [token("1//0", "abcdefghijklmnopqrstuvwxyz0123456789"), "1//0abcdef"],
       [token("AGE-SECRET-KEY-1", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(2)), "AGE-SECRET-KEY-1"],
       [token("dp.st.", "abcdefghijklmnopqrstuvwxyz0123456789ABCD"), "dp.st.abcdef"],
@@ -625,6 +625,65 @@ describe("redaction regression guards", () => {
       expect(redactLogLine(text)).not.toContain(secret);
       expect(redactLogLine(text)).toContain("[redacted]");
     }
+  });
+
+  test("keeps short-prefix provider token lookalikes in prose and identifiers", () => {
+    for (const text of [
+      "ops_configuration_management_service_worker",
+      "ops_team_dashboard_2027",
+      "re_sendgrid_delivery_report",
+      "re_install_package_manager_v2",
+      "glc_grafana_cloud_dashboard_configuration",
+      "LTAIdentifier",
+      "key-request-idempotency-0123456789abcdef",
+      "1//2 this is not a token",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
+  test("keeps non-secret custom headers untouched in -H arguments and header lines", () => {
+    for (const text of [
+      "curl -H 'X-Auth-Mode: bearer' https://x.test",
+      "curl -H 'X-Token-Type: access' https://x.test",
+      "curl -H 'X-Key-Id: 123' https://x.test",
+      "curl -H 'X-Signature-Version: 2' https://x.test",
+      "curl -H 'X-Idempotency-Key: abc123' https://x.test",
+      "X-Auth-Mode: bearer",
+      "X-Token-Type: access",
+      "X-Key-Id: 123",
+      "X-Request-Key: abc123",
+    ]) {
+      expect(redactLogLine(text)).toBe(text);
+    }
+  });
+
+  test("redacts attached short-flag CLI password forms", () => {
+    expect(redactLogLine("sshpass -phunter2 ssh host")).toBe("sshpass -p[redacted] ssh host");
+    expect(redactLogLine("redis-cli -ahunter2 ping")).toBe("redis-cli -a[redacted] ping");
+    expect(redactLogLine("redis-cli --pass=hunter2 ping")).toBe(
+      "redis-cli --pass=[redacted] ping",
+    );
+    expect(redactLogLine("docker login -u me -phunter2 registry.test")).toBe(
+      "docker login -u me -p[redacted] registry.test",
+    );
+    expect(redactLogLine("podman login -phunter2 registry.test")).toBe(
+      "podman login -p[redacted] registry.test",
+    );
+    expect(redactLogLine("mysql -u root -p=secret appdb")).toBe(
+      "mysql -u root -p=[redacted] appdb",
+    );
+    expect(redactLogLine("mysqldump -psecretpass appdb")).toBe(
+      "mysqldump -p[redacted] appdb",
+    );
+  });
+
+  test("redacts CLI password flags in linear time on long repeated lines", () => {
+    const line = "sshpass ".repeat(8000) + "redis-cli ".repeat(8000) + "-p hunter2";
+    const started = Date.now();
+    const out = redactLogLine(line);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(out).toContain("[redacted]");
   });
 
   test("redacts inline x-*-token headers in -H arguments", () => {

@@ -1198,6 +1198,40 @@ test("redacts CLI password flags, standalone password env vars and inline token 
   assert.match(md, /x-auth-token: \[redacted\]/);
 });
 
+test("keeps short-prefix provider token lookalikes and non-secret custom headers untouched", () => {
+  for (const text of [
+    "ops_configuration_management_service_worker",
+    "re_sendgrid_delivery_report",
+    "glc_grafana_cloud_dashboard_configuration",
+    "LTAIdentifier",
+    "key-request-idempotency-0123456789abcdef",
+    "curl -H 'X-Auth-Mode: bearer' https://x.test",
+    "curl -H 'X-Token-Type: access' https://x.test",
+    "curl -H 'X-Key-Id: 123' https://x.test",
+    "curl -H 'X-Idempotency-Key: abc123' https://x.test",
+    "X-Auth-Mode: bearer",
+    "X-Request-Key: abc123",
+  ]) {
+    assert.equal(exported(user(text)), `# Secrets\n\n## You\n\n${text}\n`);
+  }
+});
+
+test("redacts attached short-flag CLI password forms", () => {
+  const md = exported(
+    user("sshpass -phunter2 ssh host"),
+    user("redis-cli -ahunter2 ping"),
+    user("redis-cli --pass=hunter2 ping"),
+    user("docker login -u me -phunter2 registry.test"),
+    user("mysql -u root -p=secret appdb"),
+  );
+  assert.doesNotMatch(md, /hunter2|secret/);
+  assert.match(md, /sshpass -p\[redacted\] ssh host/);
+  assert.match(md, /redis-cli -a\[redacted\] ping/);
+  assert.match(md, /redis-cli --pass=\[redacted\] ping/);
+  assert.match(md, /docker login -u me -p\[redacted\] registry\.test/);
+  assert.match(md, /mysql -u root -p=\[redacted\] appdb/);
+});
+
 test("redacts additional provider token shapes from the eval hygiene audit", () => {
   const md = exported(
     user(`replicate ${join("r8_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
@@ -1206,20 +1240,20 @@ test("redacts additional provider token shapes from the eval hygiene audit", () 
       `terraform ${join("atlasv1.", "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")}`,
     ),
     user(`pulumi ${join("pul-", "0123456789abcdef".repeat(2), "01234567")}`),
-    user(`onepassword ${join("ops_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
+    user(`onepassword ${join("ops_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd")}`),
     user(`mailgun ${join("key-", "0123456789abcdef".repeat(2))}`),
-    user(`resend ${join("re_", "abcdefghijklmnopqrstuvwxyz012345")}`),
+    user(`resend ${join("re_", "AbCdEfGhIjKlMnOpQrStUvWxYz012345")}`),
     user(`brevo ${join("xkeysib-", "0123456789abcdef".repeat(4), "-", "abcdefghijklmnop")}`),
     user(`tailscale ${join("tskey-auth-", "abcdefghijklmnopqrstuvwxyz012345")}`),
-    user(`grafana ${join("glc_", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
-    user(`alibaba ${join("LTAI", "abcdefghijklmnopqrst")}`),
+    user(`grafana ${join("glc_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789")}`),
+    user(`alibaba ${join("LTAI", "5tAbCdEfGhIjKlMnOpQr")}`),
     user(`google-refresh ${join("1//0", "abcdefghijklmnopqrstuvwxyz0123456789")}`),
     user(`age ${join("AGE-SECRET-KEY-1", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".repeat(2))}`),
     user(`doppler-service ${join("dp.st.", "abcdefghijklmnopqrstuvwxyz0123456789ABCD")}`),
   );
   assert.doesNotMatch(
     md,
-    /r8_abcdef|figd_abcdef|atlasv1\.abcdef|pul-0123|ops_abcdef|key-0123|re_abcdef|xkeysib-|tskey-auth-|glc_abcdef|LTAIabcdef|1\/\/0abcdef|AGE-SECRET-KEY-1|dp\.st\.abcdef/,
+    /r8_abcdef|figd_abcdef|atlasv1\.abcdef|pul-0123|ops_AbCd|key-0123|re_AbCd|xkeysib-|tskey-auth-|glc_AbCd|LTAI5tAbCd|1\/\/0abcdef|AGE-SECRET-KEY-1|dp\.st\.abcdef/,
   );
 });
 
@@ -1232,6 +1266,9 @@ test("stays linear with many quoted pairs on long single lines", () => {
     '{"id":"..","name":".."}'.repeat(20000),
     "Authorization: x1, ".repeat(20000),
     "Authorization:".repeat(8000) + "x(",
+    "sshpass ".repeat(8000) + "redis-cli ".repeat(8000) + "-p hunter2",
+    "docker login ".repeat(8000) + "-p hunter2",
+    "mysql ".repeat(8000) + "-phunter2",
   ];
   const started = Date.now();
   for (const input of inputs) exported(user(input));

@@ -152,9 +152,26 @@ def public_base_url(base: str) -> str:
 
 
 def ensure_private_dir(path: str) -> None:
-    os.makedirs(path, mode=0o700, exist_ok=True)
+    target = os.path.abspath(path)
+    missing = []
+    current = target
+    while not os.path.isdir(current):
+        missing.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    for directory in reversed(missing):
+        try:
+            os.mkdir(directory, 0o700)
+        except FileExistsError:
+            pass
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
     try:
-        os.chmod(path, 0o700)
+        os.chmod(target, 0o700)
     except OSError:
         pass
 
