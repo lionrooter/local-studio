@@ -252,6 +252,48 @@ class RegressionTests(unittest.TestCase):
             self.assertNotIn("user:pw", out)
 
 
+class PrivateOutputTests(unittest.TestCase):
+    def test_analysis_report_and_dir_are_owner_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            out_dir = os.path.join(d, "out")
+            out = os.path.join(out_dir, "report.html")
+            with open(path, "w") as f:
+                f.write(json.dumps({"kind": "health_vllm", "status": 200}) + "\n")
+            result = subprocess.run(
+                [sys.executable, os.path.join(HERE, "analyze.py"), path, "-o", out],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(out_dir).st_mode & 0o777, 0o700)
+
+    def test_nested_analysis_output_parents_are_owner_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            out_dir = os.path.join(d, "reports", "nested")
+            out = os.path.join(out_dir, "report.html")
+            with open(path, "w") as f:
+                f.write(json.dumps({"kind": "health_vllm", "status": 200}) + "\n")
+            result = subprocess.run(
+                [sys.executable, os.path.join(HERE, "analyze.py"), path, "-o", out],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(out_dir).st_mode & 0o777, 0o700)
+            self.assertEqual(os.stat(os.path.dirname(out_dir)).st_mode & 0o777, 0o700)
+
+    def test_collector_private_file_is_owner_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sweep.jsonl")
+            with collect.open_private(path) as f:
+                f.write("{}\n")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+
 class ReportTests(unittest.TestCase):
     def test_monitor_only_and_malformed_inputs_produce_report(self):
         with tempfile.TemporaryDirectory() as d:

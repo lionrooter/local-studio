@@ -151,6 +151,40 @@ def public_base_url(base: str) -> str:
     return result if had_scheme else result.lstrip("/")
 
 
+def ensure_private_dir(path: str) -> None:
+    target = os.path.abspath(path)
+    missing = []
+    current = target
+    while not os.path.isdir(current):
+        missing.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    for directory in reversed(missing):
+        try:
+            os.mkdir(directory, 0o700)
+        except FileExistsError:
+            pass
+        try:
+            os.chmod(directory, 0o700)
+        except OSError:
+            pass
+    try:
+        os.chmod(target, 0o700)
+    except OSError:
+        pass
+
+
+def open_private(path: str, mode: str = "w"):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return os.fdopen(fd, mode)
+
+
 def manifest_record(mode: str, base: str, model: str, params: dict | None = None) -> dict:
     return _record("manifest", schema_version=MANIFEST_SCHEMA_VERSION, mode=mode,
                    git_sha=git_sha(), model=model, base_url=public_base_url(base),
@@ -212,7 +246,7 @@ def sweep(base: str, model: str, out_dir: str, max_tokens: int,
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = os.path.join(out_dir, f"sweep-{ts}.jsonl")
     n = 0
-    with open(path, "w") as f:
+    with open_private(path) as f:
         params = {"max_tokens": max_tokens, "top_logprobs": top_logprobs,
                   "stability_repeats": stability_repeats}
         f.write(json.dumps(manifest_record("sweep", base, model, params)) + "\n")
@@ -283,7 +317,7 @@ def monitor(base: str, ctrl: str, model: str, out_dir: str,
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = os.path.join(out_dir, f"monitor-{ts}.jsonl")
     print(f"monitoring every {interval}s (count={count or 'inf'}) -> {path}")
-    with open(path, "w") as f:
+    with open_private(path) as f:
         params = {"controller_url": public_base_url(ctrl), "interval": interval, "count": count}
         f.write(json.dumps(manifest_record("monitor", base, model, params)) + "\n")
         i = 0
@@ -323,7 +357,7 @@ def main() -> int:
     ap.add_argument("--monitor-count", type=int, default=0)
     args = ap.parse_args()
 
-    os.makedirs(args.out_dir, exist_ok=True)
+    ensure_private_dir(args.out_dir)
     if args.mode in ("sweep", "both"):
         sweep(args.base_url, args.model, args.out_dir,
               args.max_tokens, args.top_logprobs, args.stability_repeats)
