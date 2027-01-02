@@ -577,4 +577,39 @@ describe("redaction regression guards", () => {
       expect(redactLogLine(text)).toContain("[redacted]");
     }
   });
+
+  test("redacts CLI password flags and standalone password env vars", () => {
+    for (const text of [
+      "PGPASSWORD=hunter2 psql -h db.internal",
+      "SSHPASS=secretpass sshpass -e ssh host",
+      "REDISCLI_AUTH=redispass redis-cli ping",
+      "sshpass -p hunter2 ssh user@host",
+      "sshpass -p 'secret pass' ssh user@host",
+      "redis-cli -a hunter2 ping",
+      "redis-cli --pass hunter2 ping",
+      "docker login -u me -p hunter2 registry.test",
+      "podman login -p hunter2 registry.test",
+      "mysql -u root -phunter2 appdb",
+      "mysqldump -u root -psecretpass appdb",
+    ]) {
+      expect(redactLogLine(text)).toContain("[redacted]");
+    }
+    expect(redactLogLine("PGPASSWORD=hunter2 psql")).not.toContain("hunter2");
+    expect(redactLogLine("sshpass -p hunter2 ssh host")).toBe("sshpass -p [redacted] ssh host");
+    expect(redactLogLine("redis-cli -a hunter2 ping")).toBe("redis-cli -a [redacted] ping");
+    expect(redactLogLine("docker login -u me -p hunter2 registry.test")).toBe(
+      "docker login -u me -p [redacted] registry.test",
+    );
+    expect(redactLogLine("mysql -u root -phunter2 appdb")).toBe("mysql -u root -p[redacted] appdb");
+    expect(redactLogLine("mysql -u root -p appdb")).toBe("mysql -u root -p appdb");
+  });
+
+  test("redacts inline x-*-token headers in -H arguments", () => {
+    expect(redactLogLine("curl -H 'x-auth-token: abc123secret' https://x.test")).toBe(
+      "curl -H 'x-auth-token: [redacted]' https://x.test",
+    );
+    expect(redactLogLine("curl -H 'x-session-key: abc123secret' https://x.test")).toBe(
+      "curl -H 'x-session-key: [redacted]' https://x.test",
+    );
+  });
 });
