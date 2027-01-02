@@ -25,7 +25,7 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import datetime
 
-from collect import MANIFEST_SCHEMA_VERSION, probe_set_sha256, public_base_url
+from collect import MANIFEST_SCHEMA_VERSION, ensure_private_dir, open_private, probe_set_sha256, public_base_url
 
 
 # ---------------------------------------------------------------------------
@@ -744,8 +744,8 @@ def main() -> int:
         "manifest_issues": "; ".join(issues),
     }
     html_doc = build_html(agg, stab, mon, meta)
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w") as f:
+    ensure_private_dir(os.path.dirname(os.path.abspath(args.out)))
+    with open_private(args.out) as f:
         f.write(html_doc)
 
     # concise stdout summary
